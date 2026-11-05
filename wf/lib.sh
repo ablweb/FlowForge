@@ -1,13 +1,13 @@
-# Shared helpers for the lab scripts (bash). Source it, do not execute it.
-# Secrets live in .lab/run (mode 700): <user>.env holds the password and token, <user>.hdr the auth header
+# Shared helpers for the wf scripts (bash). Source it, do not execute it.
+# Secrets live in .wf/run (mode 700): <user>.env holds the password and token, <user>.hdr the auth header
 # that curl reads with -H @file, so no token ever appears on a command line or in output.
 
 umask 077
-LAB_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-STATE=$LAB_ROOT/.lab/run
-mkdir -p "$STATE" && chmod 700 "$LAB_ROOT/.lab" "$STATE"
+WF_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+STATE=$WF_ROOT/.wf/run
+mkdir -p "$STATE" && chmod 700 "$WF_ROOT/.wf" "$STATE"
 
-cfg() { python3 "$LAB_ROOT/lab/cfg.py" "$@"; }
+cfg() { python3 "$WF_ROOT/wf/cfg.py" "$@"; }
 PORT=$(cfg get forgejo.port)
 BASE=http://localhost:$PORT
 EMAIL_DOMAIN=$(cfg get forgejo.email_domain)

@@ -1,6 +1,6 @@
 # wordtools
 
-A tiny text toolkit used as the sample project of the workflow lab. It is deliberately small:
+A tiny text toolkit used as the sample project of the workflow environment. It is deliberately small:
 a library (`src/wordtools`), unit tests, a golden-output CLI test and one `make ci` entry point.
 
 ## Usage

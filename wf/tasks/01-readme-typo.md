@@ -14,4 +14,4 @@ The README usage section says "recieve". Fix the spelling.
 
 Any code change.
 
-Reference this task in the PR description as `Closes lab-owner/sample-tasks#<this issue number>`.
+Reference this task in the PR description as `Closes operator/sample-tasks#<this issue number>`.

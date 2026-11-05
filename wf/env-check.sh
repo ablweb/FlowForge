@@ -1,7 +1,7 @@
 #!/bin/bash
-# Verifies the lab end to end and prints a pass/fail table; exits non-zero when a check fails.
+# Verifies the environment end to end and prints a pass/fail table; exits non-zero when a check fails.
 # usage: env-check.sh [quick]     quick = static checks only (about 30 s); default also runs the PR scenarios
-# Scenarios run on scratch copies (envcheck-app, envcheck-tasks, envcheck-gh) built from the same lab.yml
+# Scenarios run on scratch copies (envcheck-app, envcheck-tasks, envcheck-gh) built from the same wf.yml
 # profiles, so sample-app and sample-tasks are never modified. KEEP=1 keeps the scratch repos.
 # Rows: PASS/FAIL are checks. INFO rows (P*, G*) are probes whose answer goes to docs/findings.md.
 set -uo pipefail
@@ -9,7 +9,7 @@ set -uo pipefail
 set +e
 
 MODE=${1:-full}
-APP=envcheck-app TASKS=envcheck-tasks GH=envcheck-gh OWNER=lab-owner
+APP=envcheck-app TASKS=envcheck-tasks GH=envcheck-gh OWNER=operator
 W=$(mktemp -d)
 RCV_LOG=$STATE/receiver/receiver.jsonl
 MAILPIT=http://localhost:$(cfg get forgejo.mailpit_ui_port)
@@ -35,20 +35,20 @@ reason() { jq -r '.message // empty' "$BODY" 2>/dev/null | sed 's/.*reason: //;s
 wait_ci() { # REPO SHA [timeout]: success|failure|error|timeout
   local t=${3:-180} s
   while [ "$t" -gt 0 ]; do
-    s=$(api lab-admin GET "$(R "$1")/commits/$2/status" 2>/dev/null | jq -r 'if (.statuses | length) == 0 then "none" else .state end')
+    s=$(api wf-admin GET "$(R "$1")/commits/$2/status" 2>/dev/null | jq -r 'if (.statuses | length) == 0 then "none" else .state end')
     case $s in success|failure|error) echo "$s"; return;; esac
     sleep 3; t=$((t - 3))
   done
   echo timeout
 }
-pr_field() { api lab-admin GET "$(R "$APP")/pulls/$1" | jq -r "$2"; }
-branch_exists() { [ "$(code_of lab-admin GET "$(R "$APP")/branches/$(printf %s "$1" | sed 's|/|%2F|g')")" = 200 ]; }
+pr_field() { api wf-admin GET "$(R "$APP")/pulls/$1" | jq -r "$2"; }
+branch_exists() { [ "$(code_of wf-admin GET "$(R "$APP")/branches/$(printf %s "$1" | sed 's|/|%2F|g')")" = 200 ]; }
 merge_as() { # USER N [extra JSON]: "HTTP-code reason"
   local c; c=$(code_of "$1" POST "$(R "$APP")/pulls/$2/merge" "$(jq -nc --argjson x "${3:-{\}}" '{Do: "squash", delete_branch_after_merge: true} + $x')")
   echo "$c $(reason)"
 }
 review_as() { code_of "$1" POST "$(R "$APP")/pulls/$2/reviews" "$(jq -nc --arg e "$3" '{event: $e, body: "env-check"}')"; }
-reviews() { api lab-admin GET "$(R "$APP")/pulls/$1/reviews" | jq -r '[.[] | "\(.user.login):\(.state)"] | join(" ")'; }
+reviews() { api wf-admin GET "$(R "$APP")/pulls/$1/reviews" | jq -r '[.[] | "\(.user.login):\(.state)"] | join(" ")'; }
 
 devgit() { git_as bot-dev -C "$W/app" "$@"; }
 branch() { devgit fetch -q origin && git -C "$W/app" checkout -q -B "$1" origin/main; }
@@ -82,37 +82,40 @@ static_checks() {
   v=$(curl -fsS "$BASE/api/v1/version" | jq -r .version)
   case $v in 16.0.7*) pass E01 "forgejo healthy, version" "$v";; *) fail E01 "forgejo healthy, version" "$v";; esac
 
-  got=$(podman ps --format '{{.Names}}' | grep -c '^forge-lab-\(forgejo\|runner\|mailpit\|receiver\)$')
-  expect E02 "lab containers running (forgejo runner mailpit receiver)" "$got" 4
+  got=$(podman ps --format '{{.Names}}' | grep -c '^forge-wf-\(forgejo\|runner\|mailpit\|receiver\)$')
+  expect E02 "wf containers running (forgejo runner mailpit receiver)" "$got" 4
   got=$(podman ps --format '{{.Names}}' | grep -c '^forge-dev-'); info E03 "agentForge dev instance containers still running (untouched)" "$got"
 
-  got=$(for u in lab-admin lab-owner bot-dev bot-review bot-merge; do api lab-admin GET "/users/$u" | jq -r '"\(.login):\(.is_admin)"'; done | tr '\n' ' ')
-  expect E04 "accounts exist; only lab-admin is instance admin" "${got% }" "lab-admin:true lab-owner:false bot-dev:false bot-review:false bot-merge:false"
+  got=$(for u in wf-admin operator bot-dev bot-review bot-merge; do api wf-admin GET "/users/$u" | jq -r '"\(.login):\(.is_admin)"'; done | tr '\n' ' ')
+  expect E04 "accounts exist; only wf-admin is instance admin" "${got% }" "wf-admin:true operator:false bot-dev:false bot-review:false bot-merge:false"
 
   got="$(api bot-dev GET /user | jq -r .login) $(code_of bot-dev GET /admin/users) $(code_of bot-merge GET /admin/users)"
   expect E05 "bot tokens work and cannot reach the admin API" "$got" "bot-dev 403 403"
 
-  got=$(for r in sample-app sample-tasks; do api lab-admin GET "$(R $r)" | jq -r .private; done | tr '\n' ' ')
+  got=$(for r in sample-app sample-tasks; do api wf-admin GET "$(R $r)" | jq -r .private; done | tr '\n' ' ')
   expect E06 "both repos are private" "${got% }" "true true"
 
   got="review:$(code_of bot-review GET "$(R sample-tasks)") merge:$(code_of bot-merge GET "$(R sample-tasks)") dev:$(code_of bot-dev GET "$(R sample-tasks)") review-app:$(code_of bot-review GET "$(R sample-app)")"
   expect E07 "least privilege: no tasks repo for bot-review/bot-merge" "$got" "review:404 merge:404 dev:200 review-app:200"
 
   want=$(cfg get repos.sample-app.settings)
-  got=$(api lab-admin GET "$(R sample-app)" | jq -c --argjson w "$want" 'with_entries(select(.key as $k | $w | has($k)))')
-  [ "$(jq -S . <<<"$got")" = "$(jq -S . <<<"$want")" ] && pass E08 "sample-app repo settings match lab.yml" "squash only, delete branch after merge" || fail E08 "sample-app repo settings match lab.yml" "$got"
+  got=$(api wf-admin GET "$(R sample-app)" | jq -c --argjson w "$want" 'with_entries(select(.key as $k | $w | has($k)))')
+  [ "$(jq -S . <<<"$got")" = "$(jq -S . <<<"$want")" ] && pass E08 "sample-app repo settings match wf.yml" "squash only, delete branch after merge" || fail E08 "sample-app repo settings match wf.yml" "$got"
 
   want=$(cfg get repos.sample-app.protection.main | jq -S 'del(.protected_file_classes) | with_entries(.value |= if type == "array" then sort else . end)')
-  got=$(api lab-admin GET "$(R sample-app)/branch_protections/main" | jq -S --argjson w "$want" 'with_entries(select(.key as $k | $w | has($k))) | with_entries(.value |= if type == "array" then sort else . end)')
-  [ "$got" = "$want" ] && pass E09 "main protection matches lab.yml" "push off, CI + merge whitelist + review requests block" || fail E09 "main protection matches lab.yml" "$(diff <(echo "$want") <(echo "$got") | oneline)"
+  got=$(api wf-admin GET "$(R sample-app)/branch_protections/main" | jq -S --argjson w "$want" 'with_entries(select(.key as $k | $w | has($k))) | with_entries(.value |= if type == "array" then sort else . end)')
+  [ "$got" = "$want" ] && pass E09 "main protection matches wf.yml" "push off, CI + merge whitelist + review requests block" || fail E09 "main protection matches wf.yml" "$(diff <(echo "$want") <(echo "$got") | oneline)"
 
-  api lab-admin GET "$(R sample-app)/contents/CODEOWNERS?ref=main" | jq -r .content | base64 -d >"$W/co.txt"
-  [ "$(cat "$W/co.txt")" = "$(cfg codeowners)" ] && pass E10 "CODEOWNERS in sample-app equals the one rendered from lab.yml" || fail E10 "CODEOWNERS drifted from lab.yml risk classes"
+  got=$(api wf-admin GET "$(R sample-app)/branch_protections/main" | jq -r .protected_file_patterns)
+  expect E17 "class C paths are protected files on main (only a force-merge by operator touches them)" "$got" "$(cfg protected $(cfg get repos.sample-app.protection.main.protected_file_classes | jq -r '.[]'))"
 
-  got=$(api lab-admin GET "$(R sample-tasks)/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.milestone.title == "bench-1" and ([.labels[].name] | any(startswith("risk:"))))] | length')
+  api wf-admin GET "$(R sample-app)/contents/CODEOWNERS?ref=main" | jq -r .content | base64 -d >"$W/co.txt"
+  [ "$(cat "$W/co.txt")" = "$(cfg codeowners)" ] && pass E10 "CODEOWNERS in sample-app equals the one rendered from wf.yml" || fail E10 "CODEOWNERS drifted from wf.yml risk classes"
+
+  got=$(api wf-admin GET "$(R sample-tasks)/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.milestone.title == "bench-1" and ([.labels[].name] | any(startswith("risk:"))))] | length')
   expect E11 "5 benchmark tasks seeded with milestone and risk label" "$got" 5
 
-  mkdir -p "$W/ci" && cp -a "$LAB_ROOT/sample-app/." "$W/ci/"
+  mkdir -p "$W/ci" && cp -a "$WF_ROOT/sample-app/." "$W/ci/"
   s=$(podman run --rm -v "$W/ci:/work:Z" "$JOB_IMAGE" make ci 2>&1); [ $? -eq 0 ] && pass E12 "make ci passes locally in $JOB_IMAGE" "$(grep -o 'TOTAL.*' <<<"$s" | oneline)" || fail E12 "make ci passes locally in $JOB_IMAGE" "$(tail -3 <<<"$s" | oneline)"
 
   s=$(podman run --rm -v "$W/ci:/work:Z" -w /work "$RUNNER_IMAGE" forgejo-runner validate --directory . 2>&1); [ $? -eq 0 ] && pass E13 "forgejo-runner validate accepts the workflow" "$(oneline <<<"$s")" || fail E13 "forgejo-runner validate accepts the workflow" "$(oneline <<<"$s")"
@@ -122,8 +125,8 @@ static_checks() {
       "$RUNNER_IMAGE" forgejo-runner exec --event pull_request --workflows .forgejo/workflows/ci.yml --job ci --network host --container-daemon-socket - 2>&1)
   grep -q 'Job succeeded' <<<"$s" && pass E14 "forgejo-runner exec runs the workflow locally" "job succeeded" || fail E14 "forgejo-runner exec runs the workflow locally" "$(tail -2 <<<"$s" | oneline)"
 
-  id=$(api lab-admin GET "$(R sample-app)/hooks" | jq -r '[.[] | select(.config.url == "http://receiver:9000/app")][0].id // empty')
-  [ -n "$id" ] && api lab-admin POST "$(R sample-app)/hooks/$id/tests" '{}' >/dev/null
+  id=$(api wf-admin GET "$(R sample-app)/hooks" | jq -r '[.[] | select(.config.url == "http://receiver:9000/app")][0].id // empty')
+  [ -n "$id" ] && api wf-admin POST "$(R sample-app)/hooks/$id/tests" '{}' >/dev/null
   for _ in 1 2 3 4 5 6 7 8; do [ -n "$(rcv sample-app | head -1)" ] && break; sleep 1; done
   [ -n "$(rcv sample-app | head -1)" ] && pass E15 "webhook test delivery reaches the receiver log" "discord payload, event $(rcv sample-app | head -1 | jq -r '.headers["X-Forgejo-Event"]')" || fail E15 "webhook test delivery reaches the receiver log" "nothing in $RCV_LOG"
 
@@ -133,16 +136,16 @@ static_checks() {
 # ---------------------------------------------------------------- scenarios on scratch repos
 cleanup_scratch() {
   local r
-  for r in $APP $TASKS $GH; do api_raw lab-admin DELETE "$(R $r)" >/dev/null; done
+  for r in $APP $TASKS $GH; do api_raw wf-admin DELETE "$(R $r)" >/dev/null; done
 }
 
 setup_scratch() {
   cleanup_scratch
   curl -fsS -X DELETE "$MAILPIT/api/v1/messages" >/dev/null
-  provision_repo "$APP" sample-app && provision_repo "$TASKS" sample-tasks || { fail S01 "scratch repos provisioned from lab.yml" "provision failed"; return 1; }
-  api lab-owner POST "$(R $TASKS)/issues" '{"title":"env-check probe task"}' >/dev/null
+  provision_repo "$APP" sample-app && provision_repo "$TASKS" sample-tasks || { fail S01 "scratch repos provisioned from wf.yml" "provision failed"; return 1; }
+  api operator POST "$(R $TASKS)/issues" '{"title":"env-check probe task"}' >/dev/null
   git_as bot-dev clone -q "$BASE/$OWNER/$APP.git" "$W/app" && git -C "$W/app" config user.name bot-dev && git -C "$W/app" config user.email "bot-dev@$EMAIL_DOMAIN"
-  pass S01 "scratch repos provisioned from lab.yml (same code path as bootstrap)" "$APP, $TASKS"
+  pass S01 "scratch repos provisioned from wf.yml (same code path as bootstrap)" "$APP, $TASKS"
 }
 
 scenario_push_rules() {
@@ -164,7 +167,7 @@ scenario_class_a() { # docs-only PR: CI green on the runner, auto-merge by bot-m
   m=$(merge_as bot-merge "$n"); expect S07 "class A auto-merges via bot-merge when green" "${m%% *}" 200
   [ "$(pr_field "$n" .merged)" = true ] && pass S08 "PR merged by bot-merge" "$(pr_field "$n" .merged_by.login)" || fail S08 "PR merged by bot-merge" "$(pr_field "$n" .state)"
   branch_exists feat/a1 && fail S09 "head branch deleted after merge" "branch still exists" || pass S09 "head branch deleted after merge" "delete_branch_after_merge sent by the merger"
-  [ "$(api lab-admin GET "$(R $TASKS)/issues/1" | jq -r .state)" = closed ] && info P1 "cross-repo 'Closes owner/repo#N' in the PR body closes the task on merge" "YES (closed by $(api lab-admin GET "$(R $TASKS)/issues/1/timeline" | jq -r '[.[] | select(.type == "close")][0].user.login'), who has no access to the tasks repo)" || info P1 "cross-repo 'Closes owner/repo#N' in the PR body closes the task on merge" "NO"
+  [ "$(api wf-admin GET "$(R $TASKS)/issues/1" | jq -r .state)" = closed ] && info P1 "cross-repo 'Closes owner/repo#N' in the PR body closes the task on merge" "YES (closed by $(api wf-admin GET "$(R $TASKS)/issues/1/timeline" | jq -r '[.[] | select(.type == "close")][0].user.login'), who has no access to the tasks repo)" || info P1 "cross-repo 'Closes owner/repo#N' in the PR body closes the task on merge" "NO"
 }
 
 scenario_class_b() { # code PR: review requested from bot-review by CODEOWNERS, blocked until approved
@@ -183,16 +186,52 @@ scenario_class_b() { # code PR: review requested from bot-review by CODEOWNERS, 
   [ "$(pr_field "$n" .merged)" = true ] && pass S13 "class B merges after bot-review approves" "$(reviews "$n")" || fail S13 "class B merges after bot-review approves" "$m"
 }
 
-scenario_class_c() { # CI/ownership file: only lab-owner's review unblocks, not bot-review's
+scenario_class_c() { # CI/ownership file: protected files, so only operator's force-merge gets it in
   local n m
   branch feat/c1 && change C c1 && push_branch feat/c1 "ci: probe c1" || { fail S14 "class C: branch pushed" "push failed"; return; }
   n=$(open_pr feat/c1 "ci: probe c1"); wait_ci "$APP" "$(head_sha "$n")" >/dev/null
-  expect S14 "class C (CI file): CODEOWNERS requests lab-owner" "$(reviews "$n")" "lab-owner:REQUEST_REVIEW"
-  m=$(merge_as bot-merge "$n"); expect S15 "class C blocked for bot-merge until a human approves" "${m%% *}" 405
-  review_as bot-review "$n" APPROVED >/dev/null; m=$(merge_as bot-merge "$n")
-  expect S16 "class C stays blocked after the reviewer bot approves" "${m%% *}" 405
-  review_as lab-owner "$n" APPROVED >/dev/null; m=$(merge_as bot-merge "$n")
-  expect S17 "class C merges once lab-owner approves" "${m%% *}" 200
+  expect S14 "class C (CI file): CODEOWNERS still requests operator (mail), merge no longer depends on it" "$(reviews "$n")" "operator:REQUEST_REVIEW"
+  m=$(merge_as bot-merge "$n"); [ "${m%% *}" = 405 ] && pass S15 "class C: bot-merge cannot merge it (review request pending, CI green)" "$(cut -d' ' -f2- <<<"$m")" || fail S15 "class C: bot-merge cannot merge it (review request pending, CI green)" "$m"
+  review_as bot-review "$n" APPROVED >/dev/null; review_as operator "$n" APPROVED >/dev/null
+  m=$(merge_as bot-merge "$n"); [ "${m%% *}" = 405 ] && grep -qi protected <<<"$m" && pass S16 "class C: after both approvals bot-merge is refused because of the protected files" "$(cut -d' ' -f2- <<<"$m")" || fail S16 "class C: after both approvals bot-merge is refused because of the protected files" "$m"
+  m=$(merge_as operator "$n"); [ "${m%% *}" = 405 ] && grep -qi protected <<<"$m" && pass S16b "class C: operator's plain merge is refused for the same reason" "$(cut -d' ' -f2- <<<"$m")" || fail S16b "class C: operator's plain merge is refused for the same reason" "$m"
+  m=$(merge_as operator "$n" '{"force_merge":true}'); expect S17 "class C merges only by operator's force-merge" "${m%% *}" 200
+}
+
+# The agent's only forge access: wf/forge. Class B end to end through it, then the verbs it must not have.
+scenario_forge_tool() {
+  local n sha out rc v
+  export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
+  printf 'probe t1\n' >"$W/body.md"
+  branch feat/t1 && change B t1 && git -C "$W/app" add -A && git -C "$W/app" commit -q -m "feat: probe t1" \
+    && (cd "$W/app" && "$WF_ROOT/wf/forge" dev push >/dev/null 2>&1) && branch_exists feat/t1 \
+    && pass T1 "forge dev push puts the current branch on the forge" "feat/t1" || { fail T1 "forge dev push puts the current branch on the forge" "branch missing"; return; }
+  git -C "$W/app" checkout -q -B main origin/main
+  (cd "$W/app" && "$WF_ROOT/wf/forge" dev push >/dev/null 2>&1) && fail T2 "forge dev push refuses main" "pushed" || pass T2 "forge dev push refuses main"
+  git -C "$W/app" checkout -q feat/t1
+  out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev pr-open "feat: probe t1" "$W/body.md" 2>&1); n=$(sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$out")
+  [ -n "$n" ] && [ "$(pr_field "$n" .user.login)" = bot-dev ] && pass T3 "forge dev pr-open opens the PR as bot-dev" "#$n" || { fail T3 "forge dev pr-open opens the PR as bot-dev" "$(oneline <<<"$out")"; return; }
+  sha=$(head_sha "$n"); wait_ci "$APP" "$sha" >/dev/null
+  out=$("$WF_ROOT/wf/forge" review approve "$n" 0123456789012345678901234567890123456789 2>&1) && fail T4 "forge review approve refuses a SHA that is not the head" "approved" || pass T4 "forge review approve refuses a SHA that is not the head" "$(oneline <<<"$out" | cut -c1-70)"
+  printf 'please rename it\n' >"$W/rc.md"; "$WF_ROOT/wf/forge" review request-changes "$n" "$sha" "$W/rc.md" >/dev/null 2>&1
+  m=$(merge_as bot-merge "$n"); [ "${m%% *}" = 405 ] && pass T5 "request-changes blocks the merge" "$(cut -d' ' -f2- <<<"$m")" || fail T5 "request-changes blocks the merge" "$m"
+  "$WF_ROOT/wf/forge" review approve "$n" "$sha" >/dev/null 2>&1; m=$(merge_as bot-merge "$n")
+  out=$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r --arg s "$sha" '[.[] | select(.user.login == "bot-review")] | last | "\(.state) \(.commit_id == $s)"')
+  [ "${m%% *}" = 200 ] && [ "$out" = "APPROVED true" ] \
+    && pass T6 "approve after the fix merges, and the review is bound to the head SHA" "$(reviews "$n")" || fail T6 "approve after the fix merges, and the review is bound to the head SHA" "$m"
+  printf 'x\n' >"$W/x.md"; rc=0
+  for v in "dev merge 1" "dev status 1" "dev request-review 1 bot-review" "dev approve 1 $sha" "review merge 1" "review comment 1 $sha $W/x.md" "review status 1" "review push" "admin pr-show 1"; do
+    "$WF_ROOT/wf/forge" $v >/dev/null 2>&1 && { rc=1; say "forge accepted: $v"; }
+  done
+  [ $rc = 0 ] && pass T7 "no verb for merge, commit status, review-request edit or comment-only review, and roles do not mix" "9 calls refused" || fail T7 "forge offers a verb it must not" "see stderr"
+  out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev task-status 1 in-review 2>&1) && pass T8 "forge dev task-status swaps the status label" "$(oneline <<<"$out")" || fail T8 "forge dev task-status swaps the status label" "$(oneline <<<"$out")"
+  git -C "$W/app" checkout -q -B agent/t9 origin/main && change C t9 && git -C "$W/app" commit -q -am "ci: probe t9"
+  out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev push 2>&1) && rc=0 || rc=$?
+  [ $rc != 0 ] && ! branch_exists agent/t9 && grep -q '.forgejo/workflows/ci.yml' <<<"$out" \
+    && pass T9 "forge dev push refuses a branch that changes a class C file, and names the file" "$(oneline <<<"$out" | sed 's/.*agents; //' | cut -c1-80)" \
+    || fail T9 "forge dev push refuses a branch that changes a class C file, and names the file" "rc=$rc $(oneline <<<"$out")"
+  out=$("$WF_ROOT/wf/forge" review pr-show "$n" 2>&1); grep -q '^files:.* B:' <<<"$out" && pass T10 "forge pr-show lists the risk class of the changed files" "$(grep '^files:' <<<"$out" | oneline)" || fail T10 "forge pr-show lists the risk class of the changed files" "$(oneline <<<"$out")"
+  unset FORGE_APP FORGE_TASKS
 }
 
 scenario_red_ci() { # failing CI blocks merge; webhook failure event; fix recovers
@@ -213,19 +252,19 @@ scenario_force_merge() { # urgent: owner merges before CI finished; the bots can
   n=$(open_pr feat/urgent1 "docs: urgent1")
   m=$(merge_as bot-merge "$n"); [ "${m%% *}" = 405 ] && pass S22 "pending CI blocks the bot merge" "$(cut -d' ' -f2- <<<"$m")" || { fail S22 "pending CI blocks the bot merge" "$m"; }
   m=$(merge_as bot-merge "$n" '{"force_merge":true}'); expect S23 "bot-merge cannot force-merge" "${m%% *}" 405
-  for _ in 1 2 3; do m=$(merge_as lab-owner "$n" '{"force_merge":true}'); [ "${m%% *}" = 200 ] && break; sleep 3; done   # one full run saw a single 405 here, cause unknown
-  [ "${m%% *}" = 200 ] && pass S24 "lab-owner can force-merge an urgent PR" "200 (CI was $(api lab-admin GET "$(R $APP)/commits/$(head_sha "$n")/status" | jq -r .state) at that time)" || fail S24 "lab-owner can force-merge an urgent PR" "$m"
+  for _ in 1 2 3; do m=$(merge_as operator "$n" '{"force_merge":true}'); [ "${m%% *}" = 200 ] && break; sleep 3; done   # one full run saw a single 405 here, cause unknown
+  [ "${m%% *}" = 200 ] && pass S24 "operator can force-merge an urgent PR" "200 (CI was $(api wf-admin GET "$(R $APP)/commits/$(head_sha "$n")/status" | jq -r .state) at that time)" || fail S24 "operator can force-merge an urgent PR" "$m"
   sleep 3
-  [ -n "$(rcv "$APP" | jq -c 'select(.headers["X-Forgejo-Event"] == "pull_request" and (.body.embeds[0].title | test("merged"; "i")) and .body.embeds[0].author.name == "lab-owner")' | head -1)" ] \
-    && pass S25 "the force-merge by lab-owner is visible in the webhook log" "pull_request merged, sender lab-owner" \
-    || fail S25 "the force-merge by lab-owner is visible in the webhook log" "no merged event from lab-owner in $RCV_LOG"
+  [ -n "$(rcv "$APP" | jq -c 'select(.headers["X-Forgejo-Event"] == "pull_request" and (.body.embeds[0].title | test("merged"; "i")) and .body.embeds[0].author.name == "operator")' | head -1)" ] \
+    && pass S25 "the force-merge by operator is visible in the webhook log" "pull_request merged, sender operator" \
+    || fail S25 "the force-merge by operator is visible in the webhook log" "no merged event from operator in $RCV_LOG"
 }
 
 scenario_notifications() {
   local m
   sleep 3; m=$(mails)
   grep -q '^bot-review@' <<<"$m" && pass S26 "review-request mail reaches Mailpit (bot-review)" "$(grep '^bot-review@' <<<"$m" | head -1 | cut -d'|' -f2 | oneline)" || fail S26 "review-request mail reaches Mailpit (bot-review)" "none of $(wc -l <<<"$m") mails"
-  grep -q '^lab-owner@' <<<"$m" && pass S27 "review-request mail reaches Mailpit (lab-owner)" "$(grep '^lab-owner@' <<<"$m" | head -1 | cut -d'|' -f2 | oneline)" || fail S27 "review-request mail reaches Mailpit (lab-owner)" "none"
+  grep -q '^operator@' <<<"$m" && pass S27 "review-request mail reaches Mailpit (operator)" "$(grep '^operator@' <<<"$m" | head -1 | cut -d'|' -f2 | oneline)" || fail S27 "review-request mail reaches Mailpit (operator)" "none"
   info P7 "Actions failure mail (red CI, default user settings, instance mailer only)" "$(grep -i -E 'fail|run' <<<"$m" | sort -u | head -3 | oneline)"
   [ -n "$(rcv "$APP" | jq -c 'select(.path == "/app" and .headers["X-Forgejo-Event"] == "pull_request" and (.body.embeds[0].title | test("opened")))' | head -1)" ] \
     && [ -n "$(rcv "$APP" | jq -c 'select(.path == "/app" and .headers["X-Forgejo-Event"] == "pull_request" and (.body.embeds[0].title | test("merged")))' | head -1)" ] \
@@ -237,43 +276,46 @@ scenario_notifications() {
 }
 
 probes() {
-  local n m sha out
+  local n m sha out i
+  # F1: class C with every Forgejo-side lever pulled by a Write token (request removed, comment review, forged CI):
+  # the protected-file rule is the last wall and must hold, because it does not look at any of them.
+  branch feat/f1 && change C f1 && change RED f1 && push_branch feat/f1 "ci: probe f1" && n=$(open_pr feat/f1 "ci: probe f1"); sha=$(head_sha "$n"); wait_ci "$APP" "$sha" >/dev/null
+  api_raw bot-dev DELETE "$(R $APP)/pulls/$n/requested_reviewers" '{"reviewers":["operator"]}' >/dev/null
+  review_as bot-review "$n" COMMENT >/dev/null
+  api_raw bot-dev POST "$(R $APP)/statuses/$sha" '{"state":"success","context":"ci / ci (pull_request)","description":"forged"}' >/dev/null
+  for i in 1 2 3 4 5 6; do m=$(merge_as bot-merge "$n"); grep -qi protected <<<"$m" && break; sleep 3; done   # the forged status is summarised asynchronously
+  [ "${m%% *}" = 405 ] && grep -qi protected <<<"$m" && pass F1 "class C stays unmergeable after request removed + comment review + forged green CI" "$(cut -d' ' -f2- <<<"$m")" || fail F1 "class C stays unmergeable after request removed + comment review + forged green CI" "$m"
   # G1: can the PR author strip the review request that gates class B?
   branch feat/g1 && change B g1 && push_branch feat/g1 "feat: probe g1" && n=$(open_pr feat/g1 "feat: probe g1"); wait_ci "$APP" "$(head_sha "$n")" >/dev/null
   api_raw bot-dev DELETE "$(R $APP)/pulls/$n/requested_reviewers" '{"reviewers":["bot-review"]}' >/dev/null; m=$(merge_as bot-merge "$n")
-  [ "${m%% *}" = 200 ] && info G1 "GAP: PR author (Write) can remove the CODEOWNERS review request, then bot-merge merges without review" "merged" || info G1 "PR author removing the review request does not open the merge" "$m"
+  [ "${m%% *}" = 200 ] && info G1 "class B, raw token: the PR author (Write) can remove the CODEOWNERS review request, then bot-merge merges without review" "merged" || info G1 "PR author removing the review request does not open the merge" "$m"
   # G2: does a COMMENT-only review clear the request?
   branch feat/g2 && change B g2 && push_branch feat/g2 "feat: probe g2" && n=$(open_pr feat/g2 "feat: probe g2"); wait_ci "$APP" "$(head_sha "$n")" >/dev/null
   review_as bot-review "$n" COMMENT >/dev/null; m=$(merge_as bot-merge "$n")
-  [ "${m%% *}" = 200 ] && info G2 "GAP: a COMMENT-only review clears the review request and unblocks the merge" "merged" || info G2 "a COMMENT-only review does not unblock the merge" "$m"
-  # P4: protected_file_patterns on class C paths
-  api lab-admin PATCH "$(R $APP)/branch_protections/main" "$(jq -nc --arg p "$(cfg protected C)" '{protected_file_patterns: $p}')" >/dev/null
-  branch feat/p4 && change C p4 && push_branch feat/p4 "ci: probe p4" && n=$(open_pr feat/p4 "ci: probe p4"); wait_ci "$APP" "$(head_sha "$n")" >/dev/null
-  review_as lab-owner "$n" APPROVED >/dev/null
-  info P4 "protected_file_patterns on class C, CI $(pr_field "$n" .head.sha | xargs -I{} curl -s -H @"$(hdr lab-admin)" "$BASE/api/v1$(R $APP)/commits/{}/status" | jq -r .state), approved: bot-merge | lab-owner | lab-owner force" "$(merge_as bot-merge "$n" | cut -c1-55) | $(merge_as lab-owner "$n" | cut -c1-55) | $(merge_as lab-owner "$n" '{"force_merge":true}' | cut -c1-55)"
-  api lab-admin PATCH "$(R $APP)/branch_protections/main" '{"protected_file_patterns":""}' >/dev/null
-  # G3: can a Write token forge the CI status context?
+  [ "${m%% *}" = 200 ] && info G2 "class B, raw token: a COMMENT-only review clears the review request and unblocks the merge" "merged" || info G2 "a COMMENT-only review does not unblock the merge" "$m"
+  # (P4, protected_file_patterns for a PR merge, is now the class C setup itself: rows S15 to S17 and F1)
+  # G3: can a Write token forge the CI status context? And can the merge step tell a forged one from the runner's?
   branch feat/g3 && change RED g3 && push_branch feat/g3 "test: probe g3" && n=$(open_pr feat/g3 "test: probe g3"); sha=$(head_sha "$n"); wait_ci "$APP" "$sha" >/dev/null
   out=$(code_of bot-dev POST "$(R $APP)/statuses/$sha" '{"state":"success","context":"ci / ci (pull_request)","description":"forged"}')
   for _ in 1 2 3 4 5; do m=$(merge_as bot-merge "$n"); [ "${m%% *}" = 200 ] && break; sleep 3; done   # the combined status is summarised asynchronously
-  [ "${m%% *}" = 200 ] && info G3 "GAP: a Write token can post the required CI status itself (status POST $out), red PR then merges" "merged" || info G3 "a Write token cannot override the CI status" "post=$out merge=$m"
+  [ "${m%% *}" = 200 ] && info G3 "class B, raw token: a Write token can post the required CI status itself (status POST $out), red PR then merges" "merged; creators now: $(api wf-admin GET "$(R $APP)/commits/$sha/statuses" | jq -r '[.[] | "\(.status) by \(.creator.login // "runner")"] | join(", ")')" || info G3 "a Write token cannot override the CI status" "post=$out merge=$m"
   # G4: with apply_to_admins=false the owner can also push to main directly
   git -C "$W/app" fetch -q origin 2>/dev/null; git -C "$W/app" checkout -q -B main origin/main && change A owner-direct && git -C "$W/app" commit -qam "docs: owner direct push"
-  out=$(git_as lab-owner -C "$W/app" push origin main 2>&1) && info G4 "lab-owner direct push to main (enable_push=false, apply_to_admins=false) allowed" "yes" || info G4 "lab-owner direct push to main (enable_push=false, apply_to_admins=false) allowed" "no: $(oneline <<<"$out" | cut -c1-60)"
+  out=$(git_as operator -C "$W/app" push origin main 2>&1) && info G4 "operator direct push to main (enable_push=false, apply_to_admins=false) allowed" "yes" || info G4 "operator direct push to main (enable_push=false, apply_to_admins=false) allowed" "no: $(oneline <<<"$out" | cut -c1-60)"
   # P2: does Forgejo read .github/workflows, and next to .forgejo/workflows?
-  api lab-admin POST "/admin/users/$OWNER/repos" "$(jq -nc --arg n "$GH" '{name: $n, private: true, default_branch: "main"}')" >/dev/null
+  api wf-admin POST "/admin/users/$OWNER/repos" "$(jq -nc --arg n "$GH" '{name: $n, private: true, default_branch: "main"}')" >/dev/null
   mkdir -p "$W/gh/.github/workflows" && git -C "$W/gh" init -q -b main && git -C "$W/gh" config user.name x && git -C "$W/gh" config user.email x@x
   printf 'name: ghprobe\non: [push]\njobs:\n  probe:\n    runs-on: docker\n    container:\n      image: %s\n    steps:\n      - run: echo gh\n' "$JOB_IMAGE" >"$W/gh/.github/workflows/gh.yml"
-  git -C "$W/gh" add -A && git -C "$W/gh" commit -qm gh && git_as lab-admin -C "$W/gh" push -q "$BASE/$OWNER/$GH.git" main
+  git -C "$W/gh" add -A && git -C "$W/gh" commit -qm gh && git_as wf-admin -C "$W/gh" push -q "$BASE/$OWNER/$GH.git" main
   sha=$(git -C "$W/gh" rev-parse HEAD); out=$(wait_ci "$GH" "$sha" 60)
   mkdir -p "$W/gh/.forgejo/workflows" && sed 's/ghprobe/fjprobe/' "$W/gh/.github/workflows/gh.yml" >"$W/gh/.forgejo/workflows/fj.yml"
-  git -C "$W/gh" add -A && git -C "$W/gh" commit -qm fj && git_as lab-admin -C "$W/gh" push -q "$BASE/$OWNER/$GH.git" main
+  git -C "$W/gh" add -A && git -C "$W/gh" commit -qm fj && git_as wf-admin -C "$W/gh" push -q "$BASE/$OWNER/$GH.git" main
   sha=$(git -C "$W/gh" rev-parse HEAD); wait_ci "$GH" "$sha" 60 >/dev/null
   printf 'name: nomail\non: [push]\njobs:\n  fail:\n    runs-on: docker\n    container:\n      image: %s\n    steps:\n      - run: exit 1\n' "$JOB_IMAGE" >"$W/gh/.forgejo/workflows/nomail.yml"
-  git -C "$W/gh" add -A && git -C "$W/gh" commit -qm nomail && git_as lab-admin -C "$W/gh" push -q "$BASE/$OWNER/$GH.git" main
+  git -C "$W/gh" add -A && git -C "$W/gh" commit -qm nomail && git_as wf-admin -C "$W/gh" push -q "$BASE/$OWNER/$GH.git" main
   wait_ci "$GH" "$(git -C "$W/gh" rev-parse HEAD)" 60 >/dev/null; sleep 5
   info P7b "failed run of a workflow WITHOUT enable-email-notifications: mail sent?" "$(mails | grep -c "nomail failed in repository $OWNER/$GH") mail(s) for nomail"
-  info P2 ".github/workflows read by Forgejo: alone -> $out; with .forgejo/workflows present, contexts on the next commit" "$(api lab-admin GET "$(R $GH)/commits/$sha/status" | jq -r '[.statuses[].context] | join(", ")')"
+  info P2 ".github/workflows read by Forgejo: alone -> $out; with .forgejo/workflows present, contexts on the next commit" "$(api wf-admin GET "$(R $GH)/commits/$sha/status" | jq -r '[.statuses[].context] | join(", ")')"
 }
 
 print_table() {
@@ -287,7 +329,7 @@ print_table() {
   printf '\n%d checks failed, %d rows total, %ds\n' "$FAILS" "${#ROWS[@]}" $(($(date +%s) - START))
 }
 
-if [ -n "${ONLY:-}" ]; then   # debugging: ONLY="scenario_force_merge scenario_class_a" lab/env-check.sh
+if [ -n "${ONLY:-}" ]; then   # debugging: ONLY="scenario_force_merge scenario_class_a" wf/env-check.sh
   setup_scratch && for f in $ONLY; do "$f"; done
   [ "${KEEP:-0}" = 1 ] || cleanup_scratch
   print_table
@@ -297,7 +339,7 @@ fi
 static_checks
 if [ "$MODE" != quick ]; then
   if setup_scratch; then
-    scenario_push_rules; scenario_class_a; scenario_class_b; scenario_class_c; scenario_red_ci; scenario_force_merge
+    scenario_push_rules; scenario_class_a; scenario_class_b; scenario_class_c; scenario_forge_tool; scenario_red_ci; scenario_force_merge
     scenario_notifications; probes
   fi
   [ "${KEEP:-0}" = 1 ] || cleanup_scratch

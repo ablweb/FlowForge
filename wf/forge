@@ -1,0 +1,63 @@
+#!/bin/bash
+# forge ROLE VERB ...: the only forge access an agent should have. Each role is a fixed list of verbs. There is no
+# merge, no commit status, no review-request edit and no comment-only review, so none of those can be done through it.
+# Tokens stay in .wf/run: the harness (Claude permissions + sandbox, phase 2) must keep agents from reading them and
+# from calling the API directly, otherwise this list is only a convention.
+#   forge dev    push [--force-with-lease] | pr-open TITLE BODYFILE | pr-show N | task-show N
+#                task-status N todo|in-progress|in-review|blocked | task-comment N FILE
+#   forge review pr-show N | pr-diff N | approve N SHA [FILE] | request-changes N SHA FILE
+# push and pr-open work on the branch checked out in the current directory. push refuses a branch that changes a class C
+# file (CI, ownership, Makefile, scripts: see wf.yml); those are changed by the operator or the human, never by agents. approve and request-changes name the head
+# SHA that was reviewed and are refused when the PR has moved on. FORGE_APP and FORGE_TASKS override the repos.
+set -uo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+APP=${FORGE_APP:-operator/sample-app} TASKS=${FORGE_TASKS:-operator/sample-tasks}
+die() { say "forge: $*"; exit 2; }
+num() { [[ ${1:-} =~ ^[0-9]+$ ]] || die "not a number: ${1:-}"; }
+file() { [ -s "${1:-}" ] || die "missing or empty file: ${1:-}"; }
+
+role=${1:-}; verb=${2:-}; [ $# -ge 2 ] || die "usage: forge dev|review VERB ..."; shift 2
+case $role in dev) U=bot-dev;; review) U=bot-review;; *) die "unknown role: $role";; esac
+
+branch() { local b; b=$(git symbolic-ref --short HEAD 2>/dev/null) || die "detached HEAD"
+  case $b in main|master) die "refusing to work on $b";; esac
+  [[ $b =~ ^[A-Za-z0-9._/-]+$ ]] || die "odd branch name"; echo "$b"; }
+pr_show() { local pr sha; num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1") || exit 1; sha=$(jq -r .head.sha <<<"$pr")
+  jq -r '"PR #\(.number) \(.state) merged=\(.merged) head=\(.head.sha)\n\(.title)"' <<<"$pr"
+  api "$U" GET "/repos/$APP/commits/$sha/status" | jq -r '"ci: " + (if (.statuses | length) == 0 then "none" else .state end) + " [" + ([.statuses[] | "\(.context)=\(.status)"] | join(", ")) + "]"'
+  api "$U" GET "/repos/$APP/pulls/$1/files?limit=100" | jq -r '.[].filename' | python3 "$WF_ROOT/wf/cfg.py" classify |
+    awk '{c[$1]=c[$1] " " $2} END {printf "files:"; for (k in c) printf " %s:%s", k, c[k]; print ""}'
+  api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -r '"reviews: " + ([.[] | "\(.user.login):\(.state)@\(.commit_id[0:7])"] | join(" "))'; }
+review() { # EVENT N SHA [FILE]
+  local cur; num "$2"; [[ ${3:-} =~ ^[0-9a-f]{40}$ ]] || die "give the full head SHA that you reviewed"
+  cur=$(api "$U" GET "/repos/$APP/pulls/$2" | jq -r 'select(.state == "open") | .head.sha') || exit 1
+  [ "$cur" = "$3" ] || die "PR #$2 is not open at $3 (head is ${cur:-closed}): review the new head first"
+  api "$U" POST "/repos/$APP/pulls/$2/reviews" "$(jq -nc --arg e "$1" --arg c "$3" --arg b "$( [ -n "${4:-}" ] && cat "$4" || true)" '{event: $e, commit_id: $c, body: $b}')" |
+    jq -r '"review \(.state) on #'"$2"' at \(.commit_id[0:7])"'; }
+
+case $role/$verb in
+  dev/push)
+    b=$(branch) || exit 2; force=; [ "${1:-}" = --force-with-lease ] && force=--force-with-lease
+    # push from a clean bare repo, so nothing in the agent's own .git/config (url rewrites, hooks, proxies) sees the token
+    t=$(mktemp -d "$STATE/push.XXXXXX"); trap 'rm -f "$BODY"; rm -rf "$t"' EXIT
+    git init -q --bare "$t" && git -C "$t" fetch -q "$PWD" "+HEAD:refs/heads/$b" || die "cannot read the current branch"
+    git_as "$U" -C "$t" fetch -q "$BASE/$APP.git" main:refs/heads/_main || die "cannot read main"
+    c=$(git -C "$t" diff --no-renames --name-only "_main...$b" | python3 "$WF_ROOT/wf/cfg.py" classify | sed -n 's/^C //p')
+    [ -z "$c" ] || die "class C files are changed by the operator or the human, not by agents; remove from this branch: $(tr '\n' ' ' <<<"$c")"
+    git_as "$U" -C "$t" push -q $force "$BASE/$APP.git" "refs/heads/$b:refs/heads/$b" && say "pushed $b";;
+  dev/pr-open)
+    b=$(branch) || exit 2; file "${2:-}"
+    api "$U" POST "/repos/$APP/pulls" "$(jq -nc --arg h "$b" --arg t "${1:-}" --rawfile d "$2" '{head: $h, base: "main", title: $t, body: $d}')" | jq -r '"PR #\(.number) \(.html_url)"';;
+  dev/pr-show|review/pr-show) pr_show "${1:-}";;
+  review/pr-diff) num "${1:-}"; [ "$(api_raw "$U" GET "/repos/$APP/pulls/$1.diff")" = 200 ] && cat "$BODY" || die "no such PR";;
+  dev/task-show) num "${1:-}"; api "$U" GET "/repos/$TASKS/issues/$1" | jq -r '"#\(.number) \(.state) [\([.labels[].name] | join(", "))] \(.title)\n\n\(.body)"';;
+  dev/task-status)
+    num "${1:-}"; case ${2:-} in todo|in-progress|in-review|blocked) ;; *) die "status must be todo|in-progress|in-review|blocked";; esac
+    keep=$(api "$U" GET "/repos/$TASKS/issues/$1" | jq -c --arg s "status:$2" '[.labels[].name | select(startswith("status:") | not)] + [$s]') || exit 1
+    api "$U" PUT "/repos/$TASKS/issues/$1/labels" "$(jq -nc --argjson l "$keep" '{labels: $l}')" | jq -r '"#'"$1"' labels: " + ([.[].name] | join(", "))';;
+  dev/task-comment) num "${1:-}"; file "${2:-}"; api "$U" POST "/repos/$TASKS/issues/$1/comments" "$(jq -nc --rawfile b "$2" '{body: $b}')" >/dev/null && say "commented on #$1";;
+  review/approve) review APPROVED "${1:-}" "${2:-}" "${3:-}";;
+  review/request-changes) file "${3:-}"; review REQUEST_CHANGES "${1:-}" "${2:-}" "$3";;
+  *) die "no verb '$verb' for role $role";;
+esac

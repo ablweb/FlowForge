@@ -16,4 +16,4 @@ Raise `ValueError` when `width` is smaller than the suffix.
 
 The command line.
 
-Reference this task in the PR description as `Closes lab-owner/sample-tasks#<this issue number>`.
+Reference this task in the PR description as `Closes operator/sample-tasks#<this issue number>`.

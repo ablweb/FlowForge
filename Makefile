@@ -1,14 +1,14 @@
-# Lab entry points. The sample project has its own Makefile (sample-app/Makefile, `make ci`).
+# Entry points of the workflow environment. The sample project has its own Makefile (sample-app/Makefile, `make ci`).
 .PHONY: image up down bootstrap seed env-check
 image:
-	podman build -t localhost/lab-tools:dev -f Containerfile.lab-tools .
+	podman build -t localhost/wf-tools:dev -f Containerfile.wf-tools .
 up:
-	lab/forgejo.sh up
+	wf/forgejo.sh up
 down:
-	lab/forgejo.sh down
+	wf/forgejo.sh down
 bootstrap:
-	lab/bootstrap.sh
+	wf/bootstrap.sh
 seed:
-	lab/seed-tasks.sh
+	wf/seed-tasks.sh
 env-check:
-	lab/env-check.sh
+	wf/env-check.sh

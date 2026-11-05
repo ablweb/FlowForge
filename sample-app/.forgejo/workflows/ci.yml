@@ -8,7 +8,7 @@ jobs:
   ci:
     runs-on: docker
     container:
-      image: localhost/lab-tools:dev
+      image: localhost/wf-tools:dev
     steps:
       - uses: actions/checkout@v4
       - run: make ci

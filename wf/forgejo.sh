@@ -1,7 +1,7 @@
 #!/bin/bash
 # Local Forgejo + runner + Mailpit + webhook stub in rootless podman, separate from the agentForge dev instance.
 # usage: forgejo.sh up|down|status|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS...
-# Adapted from agentForge's adapters/forgejo/dev-forge.sh. Names: forge-lab-*, port from lab.yml (3100).
+# Adapted from agentForge's adapters/forgejo/dev-forge.sh. Names: forge-wf-*, port from wf.yml (3100).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -12,9 +12,9 @@ MAILPIT_IMAGE=${MAILPIT_IMAGE:-$(cfg get forgejo.mailpit_image)}
 MAILPIT_UI=$(cfg get forgejo.mailpit_ui_port)
 RECEIVER_PORT=$(cfg get forgejo.receiver_port)
 CAPACITY=$(cfg get forgejo.runner_capacity)
-NET=forge-lab SRV=forge-lab-forgejo RUN=forge-lab-runner MAIL=forge-lab-mailpit RCV=forge-lab-receiver VOL=forge-lab-data
+NET=forge-wf SRV=forge-wf-forgejo RUN=forge-wf-runner MAIL=forge-wf-mailpit RCV=forge-wf-receiver VOL=forge-wf-data
 SOCK=$STATE/podman.sock
-ADMIN=lab-admin
+ADMIN=wf-admin
 
 podman_service() {
   if curl -fsS --unix-socket "$SOCK" http://d/_ping >/dev/null 2>&1; then return 0; fi
@@ -36,7 +36,7 @@ start_mailpit() {
 start_receiver() {
   mkdir -p "$STATE/receiver"
   start_ctr "$RCV" --network "$NET" --network-alias receiver -p "127.0.0.1:$RECEIVER_PORT:9000" \
-    -v "$LAB_ROOT/lab/receiver.py:/app/receiver.py:ro" -v "$STATE/receiver:/out" "$JOB_IMAGE" python /app/receiver.py
+    -v "$WF_ROOT/wf/receiver.py:/app/receiver.py:ro" -v "$STATE/receiver:/out" "$JOB_IMAGE" python /app/receiver.py
 }
 
 start_forgejo() {
@@ -63,23 +63,23 @@ start_forgejo() {
     "$FORGEJO_IMAGE" >/dev/null
 }
 
-# lab-admin: created through the CLI (no account exists yet), token through the API. Credentials stay in files.
+# wf-admin: created through the CLI (no account exists yet), token through the API. Credentials stay in files.
 ensure_admin() {
   local env=$STATE/$ADMIN.env pw tok
   if [ ! -f "$env" ]; then
-    ( umask 077; printf 'LAB_USER=%s\nLAB_PASSWORD=%s\nLAB_TOKEN=\n' "$ADMIN" "$(rand_hex)" >"$env" )
+    ( umask 077; printf 'WF_USER=%s\nWF_PASSWORD=%s\nWF_TOKEN=\n' "$ADMIN" "$(rand_hex)" >"$env" )
   fi
   . "$env"
   if ! curl -fsS "$BASE/api/v1/users/$ADMIN" >/dev/null 2>&1; then
-    podman exec -u git "$SRV" forgejo admin user create --admin --username "$ADMIN" --password "$LAB_PASSWORD" \
+    podman exec -u git "$SRV" forgejo admin user create --admin --username "$ADMIN" --password "$WF_PASSWORD" \
       --email "$ADMIN@$EMAIL_DOMAIN" --must-change-password=false >/dev/null
   fi
-  if [ -z "$LAB_TOKEN" ] || [ ! -f "$(hdr "$ADMIN")" ]; then
-    curl -sS -o /dev/null -X DELETE -K <(printf 'user = "%s:%s"\n' "$ADMIN" "$LAB_PASSWORD") "$BASE/api/v1/users/$ADMIN/tokens/lab" || true
-    tok=$(curl -fsS -K <(printf 'user = "%s:%s"\n' "$ADMIN" "$LAB_PASSWORD") -X POST -H 'Content-Type: application/json' \
-      -d '{"name":"lab","scopes":["all"]}' "$BASE/api/v1/users/$ADMIN/tokens" | jq -r .sha1)
+  if [ -z "$WF_TOKEN" ] || [ ! -f "$(hdr "$ADMIN")" ]; then
+    curl -sS -o /dev/null -X DELETE -K <(printf 'user = "%s:%s"\n' "$ADMIN" "$WF_PASSWORD") "$BASE/api/v1/users/$ADMIN/tokens/wf" || true
+    tok=$(curl -fsS -K <(printf 'user = "%s:%s"\n' "$ADMIN" "$WF_PASSWORD") -X POST -H 'Content-Type: application/json' \
+      -d '{"name":"wf","scopes":["all"]}' "$BASE/api/v1/users/$ADMIN/tokens" | jq -r .sha1)
     [ -n "$tok" ] && [ "$tok" != null ] || { say "token creation failed"; exit 1; }
-    sed -i "s/^LAB_TOKEN=.*/LAB_TOKEN=$tok/" "$env"
+    sed -i "s/^WF_TOKEN=.*/WF_TOKEN=$tok/" "$env"
     ( umask 077; printf 'Authorization: token %s\n' "$tok" >"$(hdr "$ADMIN")" )
   fi
 }
@@ -98,7 +98,7 @@ runner_up() {
     token=$(podman exec -u git "$SRV" forgejo forgejo-cli actions generate-runner-token | tail -n 1)
     podman run --rm --user 0:0 --network host -v "$STATE/runner:/data" -w /data "$RUNNER_IMAGE" \
       forgejo-runner register --no-interactive --instance "$BASE" --token "$token" \
-      --name lab-runner --labels "docker:docker://$JOB_IMAGE" --config config.yaml >/dev/null
+      --name wf-runner --labels "docker:docker://$JOB_IMAGE" --config config.yaml >/dev/null
   fi
   start_ctr "$RUN" --user 0:0 --network host -v "$STATE/runner:/data" -w /data \
     -v "$SOCK:/var/run/docker.sock" -e DOCKER_HOST=unix:///var/run/docker.sock \
@@ -132,7 +132,7 @@ case "$cmd" in
     rm -rf "$STATE"
     ;;
   status)
-    podman ps -a --filter "name=forge-lab" --format '{{.Names}} {{.Status}}'
+    podman ps -a --filter "name=forge-wf" --format '{{.Names}} {{.Status}}'
     curl -fsS "$BASE/api/healthz" 2>/dev/null || echo "forgejo: not reachable on $BASE"
     ;;
   api)

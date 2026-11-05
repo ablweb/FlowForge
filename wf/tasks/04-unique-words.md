@@ -11,4 +11,4 @@ The report printed by `python -m wordtools` has `lines`, `words` and `slug`. Add
 - [ ] a unit test covers the new line
 - [ ] `make ci` is green
 
-Reference this task in the PR description as `Closes lab-owner/sample-tasks#<this issue number>`.
+Reference this task in the PR description as `Closes operator/sample-tasks#<this issue number>`.

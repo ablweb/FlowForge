@@ -1,0 +1,13 @@
+FROM docker.io/library/python:3.11-slim-bookworm
+# nodejs: required by actions/checkout when this image is a CI job container.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git make jq ca-certificates nodejs \
+ && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir coverage==7.6.1
+ENV LAB_IN_CONTAINER=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=safe.directory \
+    GIT_CONFIG_VALUE_0=*
+WORKDIR /work

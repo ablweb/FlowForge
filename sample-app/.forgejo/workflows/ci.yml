@@ -1,0 +1,14 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+enable-email-notifications: true
+jobs:
+  ci:
+    runs-on: docker
+    container:
+      image: localhost/lab-tools:dev
+    steps:
+      - uses: actions/checkout@v4
+      - run: make ci

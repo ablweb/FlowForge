@@ -1,0 +1,120 @@
+# Declarative lab configuration. Read by lab/cfg.py, applied by lab/bootstrap.sh (idempotent).
+# Forgejo only for now; the same shape is meant to drive a GitHub bootstrap later.
+
+forgejo:
+  port: 3100
+  image: data.forgejo.org/forgejo/forgejo:16.0.7
+  runner_image: data.forgejo.org/forgejo/runner:13.2.1
+  job_image: localhost/lab-tools:dev
+  runner_capacity: 3
+  mailpit_image: docker.io/axllent/mailpit:latest
+  mailpit_ui_port: 8025
+  receiver_port: 3101
+  email_domain: lab.invalid
+
+# Separate identities so author != approver != merger.
+accounts:
+  lab-admin:                      # instance admin, scripts only; created by `forgejo.sh up`
+    admin: true
+  lab-owner:                      # the human proxy: owns both repos, approves class C, may force-merge
+    scopes: [all]
+  bot-dev:                        # pushes branches, opens PRs, updates task labels
+    scopes: [write:repository, write:issue, read:user]
+  bot-review:                     # posts PR reviews; no access to sample-tasks
+    scopes: [write:repository, read:issue, read:user]
+  bot-merge:                      # merges low-risk PRs; used by the system, never by an agent
+    scopes: [write:repository, read:user]
+
+# Risk routing by changed path (globs). The approver of a class is requested as reviewer through
+# CODEOWNERS; `block_on_official_review_requests` keeps the PR unmergeable until that review is in.
+risk:
+  A:
+    description: docs and tests; no review, auto-merge when CI is green
+    approver: null
+    paths: ["docs/**", "tests/**", "*.md"]
+  B:
+    description: normal code; reviewer bot approval
+    approver: bot-review
+    paths: ["src/**"]
+  C:
+    description: CI, agent settings, ownership; human approval
+    approver: lab-owner
+    paths: [".forgejo/**", ".github/**", ".claude/**", "CODEOWNERS", "Makefile", "scripts/**"]
+
+repos:
+  sample-app:
+    owner: lab-owner
+    private: true
+    content: sample-app            # directory pushed as the first commit on main
+    collaborators: {bot-dev: write, bot-review: write, bot-merge: write}
+    settings:
+      has_issues: false            # tasks live in sample-tasks, not here
+      has_wiki: false
+      has_projects: false
+      has_pull_requests: true
+      has_actions: true
+      default_delete_branch_after_merge: true
+      default_merge_style: squash
+      allow_squash_merge: true
+      allow_merge_commits: false
+      allow_rebase: false
+      allow_rebase_explicit: false
+      allow_fast_forward_only_merge: false
+    protection:
+      main:
+        enable_push: false
+        enable_status_check: true
+        status_check_contexts: ["ci / ci (pull_request)"]
+        enable_merge_whitelist: true
+        merge_whitelist_usernames: [lab-owner, bot-merge]
+        required_approvals: 0                      # per-path approval comes from CODEOWNERS requests
+        enable_approvals_whitelist: true
+        approvals_whitelist_username: [bot-review, lab-owner]
+        block_on_rejected_reviews: true
+        block_on_official_review_requests: true
+        block_on_outdated_branch: true
+        dismiss_stale_approvals: true
+        require_signed_commits: false
+        # false: lab-owner (the only repo admin) can force-merge and push; with true NOBODY can force-merge (tested).
+        # The bots are Write collaborators, not admins, so they stay fully bound by the rules.
+        apply_to_admins: false
+        protected_file_classes: []                 # risk classes whose globs go into protected_file_patterns
+    webhooks:
+      - path: /app
+        events: [push, pull_request, pull_request_review_approved, pull_request_review_rejected,
+                 pull_request_review_comment, pull_request_comment, pull_request_review_request,
+                 action_run_failure, action_run_recover, action_run_success]   # the last three are never delivered by the discord type
+      - path: /ci                  # Actions run events exist only on generic hook types (see docs/findings.md, item 6)
+        type: forgejo
+        events: [action_run_failure, action_run_recover, action_run_success]
+
+  sample-tasks:
+    owner: lab-owner
+    private: true
+    content: tasks-repo
+    collaborators: {bot-dev: write}          # bot-review has no access; bot-merge has none either
+    settings:
+      has_issues: true
+      has_wiki: false
+      has_projects: false
+      has_pull_requests: false
+      has_actions: false
+    protection:
+      main:
+        enable_push: true
+        enable_push_whitelist: true
+        push_whitelist_usernames: [lab-owner]
+        apply_to_admins: true
+    labels:
+      - {name: "risk:A", color: "0e8a16"}
+      - {name: "risk:B", color: "fbca04"}
+      - {name: "risk:C", color: "d93f0b"}
+      - {name: "status:todo", color: "bfd4f2"}
+      - {name: "status:in-progress", color: "1d76db"}
+      - {name: "status:in-review", color: "5319e7"}
+      - {name: "status:blocked", color: "b60205"}
+      - {name: "status:done", color: "cccccc"}
+    milestones: ["bench-1"]
+    webhooks:
+      - path: /tasks
+        events: [issues, issue_assign, issue_label, issue_comment]

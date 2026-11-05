@@ -1,0 +1,63 @@
+
+ID    RESULT CHECK                                                                    DETAIL
+----- ----- ------------------------------------------------------------------------ ------
+E01   PASS  forgejo healthy, version                                                 16.0.7+gitea-1.22.0
+E02   PASS  lab containers running (forgejo runner mailpit receiver)                 4
+E03   INFO  agentForge dev instance containers still running (untouched)             2
+E04   PASS  accounts exist; only lab-admin is instance admin                         lab-admin:true lab-owner:false bot-dev:false bot-review:false bot-merge:false
+E05   PASS  bot tokens work and cannot reach the admin API                           bot-dev 403 403
+E06   PASS  both repos are private                                                   true true
+E07   PASS  least privilege: no tasks repo for bot-review/bot-merge                  review:404 merge:404 dev:200 review-app:200
+E08   PASS  sample-app repo settings match lab.yml                                   squash only, delete branch after merge
+E09   PASS  main protection matches lab.yml                                          push off, CI + merge whitelist + review requests block
+E10   PASS  CODEOWNERS in sample-app equals the one rendered from lab.yml            
+E11   PASS  5 benchmark tasks seeded with milestone and risk label                   5
+E12   PASS  make ci passes locally in localhost/lab-tools:dev                        TOTAL 16 0 100% 
+E13   PASS  forgejo-runner validate accepts the workflow                             .forgejo/workflows/ci.yml workflow schema validation OK 
+E14   PASS  forgejo-runner exec runs the workflow locally                            job succeeded
+E15   PASS  webhook test delivery reaches the receiver log                           discord payload, event push
+E16   PASS  mailpit reachable                                                        v1.33.0
+S01   PASS  scratch repos provisioned from lab.yml (same code path as bootstrap)     envcheck-app, envcheck-tasks
+S02   PASS  bot-dev cannot push to main                                              rejected] main -> main (pre-receive hook declined) 
+S03   PASS  bot-dev opens a PR                                                       #1
+S04   PASS  class A (docs): no review is requested                                   
+S05   PASS  CI runs green on the runner for the pushed branch                        success
+S06   PASS  bot-dev cannot merge                                                     405
+S07   PASS  class A auto-merges via bot-merge when green                             200
+S08   PASS  PR merged by bot-merge                                                   bot-merge
+S09   PASS  head branch deleted after merge                                          delete_branch_after_merge sent by the merger
+P1    INFO  cross-repo 'Closes owner/repo#N' in the PR body closes the task on merge YES (closed by bot-merge, who has no access to the tasks repo)
+S10   PASS  class B (src): CODEOWNERS requests bot-review                            bot-review:REQUEST_REVIEW
+S11   PASS  CI green                                                                 success
+S12   PASS  class B blocked until reviewed (merge by bot-merge refused)              There are official review requests 
+P5    INFO  merge_when_checks_succeed scheduled by bot-merge still honours the pendi YES, PR still open after CI green + 8 s
+P5b   INFO  after the approval the scheduled merge fires by itself                   YES
+S13   PASS  class B merges after bot-review approves                                 bot-review:APPROVED
+S14   PASS  class C (CI file): CODEOWNERS requests lab-owner                         lab-owner:REQUEST_REVIEW
+S15   PASS  class C blocked for bot-merge until a human approves                     405
+S16   PASS  class C stays blocked after the reviewer bot approves                    405
+S17   PASS  class C merges once lab-owner approves                                   200
+S18   PASS  CI reports failure for a failing test                                    failure
+S19   PASS  red CI blocks merge                                                      Not all required status checks successful 
+S20   PASS  CI turns green after the fix is pushed                                   success
+S21   PASS  green after red merges                                                   200
+S22   PASS  pending CI blocks the bot merge                                          Not all required status checks successful 
+S23   PASS  bot-merge cannot force-merge                                             405
+S24   PASS  lab-owner can force-merge an urgent PR                                   200 (CI was pending at that time)
+S25   PASS  the force-merge by lab-owner is visible in the webhook log               pull_request merged, sender lab-owner
+S26   PASS  review-request mail reaches Mailpit (bot-review)                         Re: [lab-owner/envcheck-app] ci: probe c1 (PR #3) 
+S27   PASS  review-request mail reaches Mailpit (lab-owner)                          Re: [lab-owner/envcheck-app] ci: probe c1 (PR #3) 
+P7    INFO  Actions failure mail (red CI, default user settings, instance mailer onl bot-dev@lab.invalid|Workflow test: probe red1 failed in repository lab-owner/envcheck-app 
+S28   PASS  PR opened and merged events reach the webhook receiver (discord hook)    
+S29   PASS  CI-failure event reaches the receiver (forgejo-type hook /ci)            action_run_failure
+P6    INFO  webhook events delivered, discord type (/app)                            pull_request×13 pull_request_approved×3 push×12 
+P6b   INFO  webhook events delivered, forgejo type for action_run_* (/ci hook)       action_run_failure×2 action_run_success×8 
+G1    INFO  GAP: PR author (Write) can remove the CODEOWNERS review request, then bo merged
+G2    INFO  GAP: a COMMENT-only review clears the review request and unblocks the me merged
+P4    INFO  protected_file_patterns on class C, CI success, approved: bot-merge       lab-owner | lab-owner force|405 Changed protected files  | 405 Changed protected files  | 200 
+G3    INFO  GAP: a Write token can post the required CI status itself (status POST 2 merged
+G4    INFO  lab-owner direct push to main (enable_push=false, apply_to_admins=false) no: To http://localhost:3100/lab-owner/envcheck-app.git ! [rejec
+P7b   INFO  failed run of a workflow WITHOUT enable-email-notifications: mail sent?  0 mail(s) for nomail
+P2    INFO  .github/workflows read by Forgejo: alone -> success; with .forgejo/workf fjprobe / probe (push)
+
+0 checks failed, 58 rows total, 193s

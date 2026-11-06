@@ -2,15 +2,17 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Step 1 only: no agents, no orchestration, no `.claude/` configuration. The agentForge runtime that used to
-live here is now in `../agentForge.old` (its dev Forgejo instance, containers `forge-dev-*`, is untouched).
+Phase 2 (native baseline) is built and tested (46 rows): the operator's main Claude Code session hands tasks to developer and
+reviewer subagents that work in worktrees inside a sandbox; when one finishes, a hook starts the pipeline (push, PR, CI,
+merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
+`../agentForge.old`.
 
 ## Run it
 
 ```
 make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner, Mailpit :8025, webhook stub :3101
-make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 5 benchmark tasks
+make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (about 10 s)
 wf/forgejo.sh down|reset  # reset deletes the volume and .wf/run
 ```
@@ -25,13 +27,18 @@ never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as
 | `wf/wf.yml` | declarative config: accounts, risk classes (path globs), repos, protection, hooks |
 | `wf/forgejo.sh` | up, down, status, reset, api, git (adapted from agentForge `dev-forge.sh`) |
 | `wf/bootstrap.sh` | idempotent provisioning from `wf.yml` |
-| `wf/forge` | the only forge access an agent gets: fixed verbs per role (`dev`, `review`), no merge, no status, no comment-only review |
-| `wf/seed-tasks.sh`, `wf/tasks/` | five benchmark tasks as issues of `sample-tasks` |
+| `wf/forge` | the pipeline's forge access: fixed verbs per role (`dev`, `review`), no status, no comment-only review; called by the hook, never by an agent |
+| `wf/hooks/agent-done.sh` | SubagentStop hook: when a developer finishes it runs ci-fast (jailed), pushes, opens the PR, schedules the merge and waits for CI; when a reviewer finishes it posts the review |
+| `wf/hooks/jail.sh` | bubblewrap jail (read-only filesystem, no network, no home) the hook runs `make ci-fast` in |
+| `wf/land.sh` | operator tool: lands class C files (CI, ownership, Makefile, `.claude/`) through a PR and a force-merge |
+| `wf/seed-tasks.sh`, `wf/tasks/` | six benchmark tasks as issues of `sample-tasks` |
 | `wf/receiver.py` | webhook stub (Discord-shaped payloads), log in `.wf/run/receiver/receiver.jsonl` |
+| `wf/phase2-check.sh` | phase 2 checks: `hook`, `jail`, `agents`, `red`, `e2e` (`docs/phase2.md`) |
 | `wf/env-check.sh` | verification table; scenarios run on scratch repos, never on `sample-app` |
 | `sample-app/` | the sample project (`make ci`, `make ci-fast`), pushed as the first commit of `operator/sample-app` |
 | `tasks-repo/` | initial content of `operator/sample-tasks` (README, issue template) |
 | `docs/findings.md` | results of the "to be tested" list and the gaps found |
+| `docs/phase2.md` | phase 2: what was built, every test, results and numbers |
 
 ## Identities
 

@@ -63,8 +63,8 @@ give agents a raw token (everything else).
 
 What is verified here and what is not: the server side and the tool are verified (F1, S15 to S17, T1 to T8). That an
 agent cannot get around the tool needs the harness configuration of phase 2 and a test of it as the first step there:
-under the managed settings the agent must fail to read `.wf/run/*`, fail to reach `localhost:3100` from the sandbox, and
-be unable to run anything but `wf/forge <its role> ...`.
+the agent must fail to read `.wf/run/*`, fail to reach `localhost:3100` from the sandbox, and have no way to call `forge`
+(shown for the first attempt; to be shown again for worktree subagents, W03 and W06).
 
 ## Verified environment facts
 
@@ -76,6 +76,17 @@ be unable to run anything but `wf/forge <its role> ...`.
 - The agentForge dev instance (`forge-dev-*`, port 3000) was not touched (E03). The old repo directory was renamed to
   `../agentForge.old` at the user's request; its git worktrees were repaired with `git worktree repair`.
 
+## Phase 2 in one paragraph
+
+Details are in `docs/phase2.md`. Revision 1 (a script starting one `claude -p` session per role) was built and measured:
+the sandbox closes the class B and A gaps for agents (no token readable, no network, forge as the only way out; 38
+isolation rows); the agents did not hit a red CI on their own, reviews never requested changes, and a resumed session cost
+more than a fresh one of the same size; the red loop was only measured in a directed run. The design then changed: no launcher and no agent-callable
+forge; the operator's main session starts subagents in worktrees and a SubagentStop hook starts the pipeline. It is built and
+tested, 46 rows, 0 failed (`docs/phase2.md`); an approved PR cut from an older main never merged until the hook rebased it. One hole of the first attempt: a Stop hook runs outside the sandbox, so it ran
+agent-written tests unsandboxed; the hook now jails them. Forgejo detail learned on the way: a scheduled merge made after CI finished never fires, the Actions API lists
+runs at `/actions/runs` (`commit_sha`, `prettyref` `#<PR>`) and job logs at `/actions/jobs/<id>/logs`.
+
 ## Known flakes
 
 - One of six full runs failed S24/S25 (the owner's force-merge answered 405 once, reason not captured, the same scenario
@@ -84,4 +95,4 @@ be unable to run anything but `wf/forge <its role> ...`.
   merge. The combined status is summarised asynchronously (as for G3); the G2 probe has no retry yet and passed in the
   runs before and after.
 
-The last full run is saved in `docs/env-check-last.txt`.
+The last full run is saved in `docs/env-check-last.txt` (75 rows, 0 failed).

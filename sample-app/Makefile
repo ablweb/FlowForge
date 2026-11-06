@@ -1,6 +1,6 @@
 # One entry point for humans, agents and CI: `make ci` (full) and `make ci-fast` (lint + quick tests).
-PY ?= python
-COVERAGE_MIN ?= 90
+PY ?= $(shell command -v python3 || echo python)
+COVERAGE_MIN ?= 100
 export PYTHONPATH := $(CURDIR)/src
 
 .PHONY: ci ci-fast lint test-fast test coverage build clean

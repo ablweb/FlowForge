@@ -8,6 +8,7 @@
 ^\.forgejo/.*$ @operator
 ^\.github/.*$ @operator
 ^\.claude/.*$ @operator
+^CLAUDE\.md$ @operator
 ^CODEOWNERS$ @operator
 ^Makefile$ @operator
 ^scripts/.*$ @operator

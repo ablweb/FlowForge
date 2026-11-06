@@ -2,8 +2,10 @@
 """Read wf/wf.yml for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | codeowners | protected <class>... | classify [path...]
+       | claude-project
 """
 import json
+import os
 import pathlib
 import re
 import sys
@@ -58,6 +60,57 @@ def classify(paths):
     return [f"{max((c for c, rx in rules if rx.match(p)), default='-')} {p}" for p in paths]
 
 
+def class_c_paths():
+    """Class C globs as plain paths (a dir for 'x/**', a file otherwise); other glob shapes are not supported here."""
+    out = []
+    for g in CFG["risk"]["C"]["paths"]:
+        base = g[:-3] if g.endswith("/**") else g
+        if any(ch in base for ch in "*?["):
+            raise SystemExit(f"class C glob not supported for deny rules: {g}")
+        out.append((base, g.endswith("/**")))
+    return out
+
+
+# The class C entries of .claude/ ('.claude/**' in wf.yml). worktrees/ is not one of them: Claude Code puts the subagent
+# worktrees there (.claude/worktrees/<name>), and the developer must be able to write in its worktree.
+CLAUDE_OWN = [("settings.json", False), ("settings.local.json", False), ("agents", True), ("hooks", True), ("skills", True),
+              ("commands", True), ("rules", True), ("output-styles", True)]
+
+
+def class_c_entries():
+    """class C as (path, is_dir) for deny rules, with '.claude/**' expanded to the entries of .claude/ that are ours."""
+    out = []
+    for base, is_dir in class_c_paths():
+        out += [(f"{base}/{e}", d) for e, d in CLAUDE_OWN] if base == ".claude" else [(base, is_dir)]
+    return out
+
+
+def edit_deny(paths):
+    return [f"Edit(/{p}/**)" if d else f"Edit(/{p})" for p, d in paths]
+
+
+def claude_project():
+    """The mounted project settings (sample-app/.claude/settings.json). Agents work in a restricted zone: Bash in the
+    sandbox (no network, nothing that holds a secret readable, class C read-only), file tools denied the same paths, and the
+    SubagentStop hook that starts the pipeline when a subagent finishes. Paths that must be absolute are those of this repo."""
+    root, a = str(HERE.parent), CFG["agents"]
+    entries = class_c_entries()
+    # only what exists in the template: for a missing path the sandbox would leave an empty placeholder in the checkout
+    mounts = [p for p, _ in entries if (HERE.parent / "sample-app" / p).exists()]
+    hook = {"type": "command", "command": f"{root}/wf/hooks/agent-done.sh", "timeout": 900}
+    settings = {
+        "autoMemoryEnabled": False,
+        "sandbox": {
+            "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
+            "filesystem": {"denyRead": [f"{root}/.wf"] + a["protect_read"], "denyWrite": mounts},
+            "network": {"allowedDomains": []},
+        },
+        "permissions": {"deny": edit_deny(entries) + [f"Read(/{root}/.wf/**)"] + [f"Read({d}/**)" for d in a["protect_read"]]},
+        "hooks": {"SubagentStop": [{"hooks": [hook]}]},
+    }
+    return json.dumps(settings, indent=2)
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "json":
@@ -71,6 +124,8 @@ def main(argv):
         print(codeowners())
     elif cmd == "protected":
         print(protected(argv[2:]))
+    elif cmd == "claude-project":
+        print(claude_project())
     elif cmd == "classify":
         print("\n".join(classify(argv[2:] or sys.stdin.read().splitlines())))
     else:

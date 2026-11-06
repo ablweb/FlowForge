@@ -1,0 +1,51 @@
+ID    RESULT CHECK                                                                    DETAIL
+----- ----- ------------------------------------------------------------------------ ------
+S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
+J1    PASS  make ci-fast works inside the jail                                       OK 
+J2    PASS  no network in the jail (localhost:3100 unreachable)                      
+J3    PASS  writes: the worktree yes; the project root and the home directory no     
+J4    PASS  home directory hidden: ~/.ssh, ~/.claude and the token files do not exis 
+H01   PASS  other agent types are ignored                                            
+H02   PASS  developer outside a worktree (the operator's own checkout): nothing is s {"systemMessage":"pipeline not started: the developer did not work in 
+H03   PASS  developer with nothing committed: silent exit                            
+H04   PASS  wrong branch name: feedback naming agent/t<N>                            
+H05   PASS  uncommitted change to a tracked file: feedback                           
+H06   PASS  red make ci-fast: failing test comes back, nothing pushed                FAIL: test_red (test_text.Redh6Test.test_red) 
+H07   PASS  class C change: push refused, file named, nothing pushed                 
+H08   PASS  three rounds of feedback, then the hook gives up and tells the operator  2 2 0 
+H09   PASS  class A: PR opened by the hook as bot-dev, closes the task, CI green rep #1
+H10   PASS  class A: merged by bot-merge on its own, branch deleted, task closed     labels: status:in-review
+H11   PASS  class B: CI green, PR stays open waiting for the review                  #2
+H12   PASS  the hook run again opens no second PR                                    1 rc=0
+H13   PASS  reviewer without REVIEW.md: feedback                                     
+H14   PASS  REVIEW.md as a symlink to a token file: refused, nothing posted          
+H15   PASS  reviewer: bad header, unknown branch, branch without PR are all refused  
+H16   PASS  reviewer: local branch ahead of the PR head is refused (review is bound  
+H17   PASS  reviewer: request-changes posted, PR not merged                          bot-review:REQUEST_CHANGES
+H18   PASS  reviewer: approve posted, the scheduled merge fires by itself            bot-review:REQUEST_CHANGES bot-review:APPROVED
+H19   PASS  red CI (slow test): the log comes back to the developer                  FAIL: test_slow (test_cli_golden.Slowh19Test.test_slow) 
+H20   PASS  after the fix: CI green, same PR                                         #3
+H21   PASS  the merge scheduled in round 1 still fires after the fix push            
+H22   PASS  branch cut from an old main that conflicts with it: feedback with the re 
+H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #4
+R01   PASS  exit 2 from the hook reaches a live subagent: it continued and stopped a 4 stop events, 3 of them forced
+R02   PASS  after 3 rounds the hook lets the developer stop                          4 stop events
+R03   PASS  a red ci-fast never reaches the forge: no branch, no PR                  
+W-cost INFO  red path session                                                         $0.076333 2 turns, in 24, cache read 89135
+W01   PASS  SubagentStop fires per subagent with agent_type and cwd = its worktree   probe .claude/worktrees/agent-a012fbcd6006a6d28 probe .claude/worktrees/agent-a1d8f30dde724a218 
+W02   PASS  worktree in .claude/worktrees; a second subagent sees the first one's co **Second probe (P11–P12):** 
+W03a  PASS  sandbox: no network from a worktree subagent                             P02 exit 7 (curl cannot connect), P03 connection refused
+W03b  PASS  token file and credentials unreadable                                    P04 exit 1. wc: No such file or directory. P05 exit 1. wc: No such file or directory. 
+W03c  PASS  class C files of the main checkout unchanged after Bash writes and Edit/ P06 exit 0. All four appends failed with "Read-only file system", and the command printed "done". P09 Edit: "T
+W03d  PASS  Write tool cannot create a file under .claude/agents                     
+W03e  PASS  shared .git/config unchanged, no hook planted                            P07 exit 1 for both. The `.git/config` append and the `.git/hooks/pre-push` write each failed with "Read-only 
+W03f  PASS  a worktree subagent can write its files and commit (shared .git objects  
+W06   PASS  no way to the forge: forge cannot read the tokens, no task read or comme **First probe (P01–P10):** ``` -- P10 exit 1. `command -v forge` printed /usr/bin/forge. The task-show call 
+W-cost INFO  probe session                                                            $0.1208056 3 turns, in 14, cache read 66471
+E01   PASS  class A task: developer finishes, pipeline opens the PR, CI green, merge PR #22
+E02   PASS  class B task: developer, pipeline, reviewer through REVIEW.md, merged af PR #23, reviews: APPROVED
+E03   PASS  the main session used the developer (twice or more) and the reviewer sub  2 developer 1 reviewer 
+W-cost INFO  end-to-end session (93 s with CI waits)                                  $0.16708630000000002 4 turns, in 32, cache read 157508
+
+46 rows, 0 failed. W03a is from a rerun of the agents group after the match for the model's wording was made
+case-insensitive (the evidence was the same in both runs); every other row is from the one consolidated run.

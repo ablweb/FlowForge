@@ -1,0 +1,68 @@
+{
+  "autoMemoryEnabled": false,
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "denyRead": [
+        "/home/abel/Projects/agentForge/.wf",
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.claude",
+        "~/.config"
+      ],
+      "denyWrite": [
+        ".forgejo",
+        ".claude/settings.json",
+        ".claude/agents",
+        "CLAUDE.md",
+        "CODEOWNERS",
+        "Makefile",
+        "scripts"
+      ]
+    },
+    "network": {
+      "allowedDomains": []
+    }
+  },
+  "permissions": {
+    "deny": [
+      "Edit(/.forgejo/**)",
+      "Edit(/.github/**)",
+      "Edit(/.claude/settings.json)",
+      "Edit(/.claude/settings.local.json)",
+      "Edit(/.claude/agents/**)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/skills/**)",
+      "Edit(/.claude/commands/**)",
+      "Edit(/.claude/rules/**)",
+      "Edit(/.claude/output-styles/**)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/CODEOWNERS)",
+      "Edit(/Makefile)",
+      "Edit(/scripts/**)",
+      "Read(//home/abel/Projects/agentForge/.wf/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.claude/**)",
+      "Read(~/.config/**)"
+    ]
+  },
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/abel/Projects/agentForge/wf/hooks/agent-done.sh",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}

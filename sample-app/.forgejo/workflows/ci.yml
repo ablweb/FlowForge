@@ -4,8 +4,13 @@ on:
   push:
     branches: [main]
 enable-email-notifications: true
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ci:
+    timeout-minutes: 10
     runs-on: docker
     container:
       image: localhost/wf-tools:dev

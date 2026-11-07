@@ -7,6 +7,17 @@ reviewer subagents that work in worktrees inside a sandbox; when one finishes, a
 merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
 
+## Read this first
+
+| Document | What it gives |
+|---|---|
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Every term, defined once |
+| [docs/COMPONENTS.md](docs/COMPONENTS.md) | What exists and what each part does |
+| [docs/RULES.md](docs/RULES.md) | The rules and what enforces each |
+| [docs/review.md](docs/review.md) | What the two benchmark tests show: what the agents received and what they cost |
+| [docs/phase2.md](docs/phase2.md), [docs/findings.md](docs/findings.md) | Long records: design, checks, results, forge findings |
+| `docs/data/` | `benchmarks.xml` (both tests) and the raw result tables |
+
 ## Run it
 
 ```
@@ -33,7 +44,7 @@ never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as
 | `wf/land.sh` | operator tool: lands class C files (CI, ownership, Makefile, `.claude/`) through a PR and a force-merge |
 | `wf/seed-tasks.sh`, `wf/tasks/` | six benchmark tasks as issues of `sample-tasks` |
 | `wf/receiver.py` | webhook stub (Discord-shaped payloads), log in `.wf/run/receiver/receiver.jsonl` |
-| `wf/phase2-check.sh` | phase 2 checks: `hook`, `jail`, `agents`, `red`, `e2e` (`docs/phase2.md`) |
+| `wf/phase2-check.sh` | phase 2 checks and the baseline: `hook`, `jail`, `agents`, `red`, `e2e`, `bench` (`docs/phase2.md`) |
 | `wf/env-check.sh` | verification table; scenarios run on scratch repos, never on `sample-app` |
 | `sample-app/` | the sample project (`make ci`, `make ci-fast`), pushed as the first commit of `operator/sample-app` |
 | `tasks-repo/` | initial content of `operator/sample-tasks` (README, issue template) |

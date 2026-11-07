@@ -2,14 +2,15 @@
 # forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (wf/hooks/agent-done.sh), never by an
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
 # review-request edit, no comment-only review. Tokens stay in .wf/run.
-#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | pr-show N
+#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-show N
 #                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-progress|in-review|blocked | task-comment N FILE
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE] | request-changes N SHA FILE
 # Verbs that touch local state (push, pr-open, FILE arguments) only work inside a managed checkout (FORGE_WORK, default
 # .wf/work/*; the hook sets it to the project) and read FILE only from inside that checkout, symlinks resolved. push and
 # pr-open work on the checked out branch; push refuses a branch that changes a class C file (CI, ownership, Makefile,
 # scripts: see wf.yml): those are changed by the operator or the human, never by agents. sync rebases the branch onto the
-# forge's main (a branch cut from an older main is blocked by the outdated-branch rule); on conflicts it aborts and says so. pr-open writes the closing keyword
+# forge's main (a branch cut from an older main is blocked by the outdated-branch rule); on conflicts it aborts and says so.
+# update-branch merges main into the branch of a PR on the forge that fell behind while it waited for its review. pr-open writes the closing keyword
 # for TASK itself. automerge (as bot-merge) schedules the squash merge for when the checks pass; call it right after a push,
 # a schedule made after CI finished never fires; the server still waits for approvals. approve and request-changes name the
 # head SHA that was reviewed and are refused when the PR has moved on. FORGE_APP and FORGE_TASKS override the repos.
@@ -79,6 +80,11 @@ case $role/$verb in
     elif git rebase -q refs/wf/main >/dev/null 2>&1; then echo "rebased onto main"
     else files=$(git diff --name-only --diff-filter=U | tr '\n' ' '); git rebase --abort >/dev/null 2>&1
       die "main moved and your branch conflicts with it (${files% }). Run: git rebase refs/wf/main, resolve the conflicts, git rebase --continue. Then finish again."; fi;;
+  dev/update-branch)   # prints updated or current; the merge commit is made by the forge as bot-dev
+    num "${1:-}"; code=$(api_raw "$U" POST "/repos/$APP/pulls/$1/update?style=merge")
+    if [ "${code:0:1}" = 2 ]; then echo updated
+    elif grep -qi 'up to date\|already' "$BODY" 2>/dev/null; then echo current
+    else die "update of PR #$1 answered $code: $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; fi;;
   dev/pr-open)
     clone >/dev/null || exit 2; b=$(branch) || exit 2; [ -n "${1:-}" ] || die "give a title"; num "${2:-}"; extra=
     [ -z "${3:-}" ] || { f=$(file "$3") || exit 2; extra=$(cat "$f"); }

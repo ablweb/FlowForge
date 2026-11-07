@@ -1,5 +1,7 @@
 # Findings
 
+Terms are defined in [GLOSSARY.md](GLOSSARY.md).
+
 Forgejo 16.0.7 (API reports `16.0.7+gitea-1.22.0`), runner 13.2.1, Mailpit v1.33.0, rootless podman 4.3.1.
 Every item below was observed by `wf/env-check.sh` (rows `P*`, `G*`) or in a hand probe; the row id is given where
 there is one. Re-run `wf/env-check.sh` to reproduce. Nothing here is taken from documentation.
@@ -95,4 +97,4 @@ runs at `/actions/runs` (`commit_sha`, `prettyref` `#<PR>`) and job logs at `/ac
   merge. The combined status is summarised asynchronously (as for G3); the G2 probe has no retry yet and passed in the
   runs before and after.
 
-The last full run is saved in `docs/env-check-last.txt` (75 rows, 0 failed).
+The last full run is saved in `docs/data/env-check-last.txt` (75 rows, 0 failed).

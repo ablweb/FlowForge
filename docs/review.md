@@ -1,0 +1,107 @@
+# Review of the two benchmark tests
+
+Terms: [GLOSSARY.md](GLOSSARY.md). Data per agent: [data/benchmarks.xml](data/benchmarks.xml). Raw tables: `data/*.txt`.
+
+## What was tested and why
+
+The same six tasks (README typo A, `truncate` B, word boundary B, unique words B, CI timeout C, `--top N` B), the same model
+(`claude-sonnet-5-5`), on a freshly recreated `sample-app`. In both tests the **operator is this session**: it ran the script
+(T1) or the benchmark (T2). The operator is not measured. What is compared is the **agents**: the developer and reviewer.
+
+| | T1 Scripted launcher | T2 Native baseline |
+|---|---|---|
+| How agents are started | The operator runs a script: one command per developer session, reviewer session, merge | The operator hands the task to developer and reviewer subagents (Agent tool) |
+| Agent runs as | Its own top-level session in a fresh clone | A subagent in its own worktree |
+| Forge steps (task, push, PR, CI wait, review post) | The agent runs them itself with `forge` verbs | A hook runs them when the agent finishes |
+| Status | Superseded: proved the isolation works | Current: the baseline a dispatcher has to beat |
+
+T2 needs something to call the Agent tool, so the benchmark starts one headless **test driver** per task. It stands in for
+the operator, is not part of the workflow, and is excluded from every number below (its cost is in the XML).
+
+## What the agents received
+
+| | T1 developer | T2 developer | T1 reviewer | T2 reviewer |
+|---|---|---|---|---|
+| Prompt | `Task #N.` (8 chars) | `Task #N: <title>. <issue body>` (582 chars for task 2) | `Review PR #N.` | `Review the branch agent/tN (task: <title>).` (68 chars) |
+| How it learns the task or the code | calls `forge dev task-show N` | the text is in the prompt | clone at the PR head, `forge review pr-show` and `pr-diff` | own worktree, branch in the same repository (`git diff refs/wf/main...BRANCH`) |
+| Instructions file | 23 lines, about 440 tokens (steps full of `forge` calls) | 16 lines, about 210 tokens | 14 lines, about 250 tokens | 16 lines, about 215 tokens |
+| Appended system prompt | about 50 tokens (forge and repo paths) | none | same as T1 developer | none |
+| `CLAUDE.md` | 8 lines, about 165 tokens | 9 lines, about 185 tokens | same | same |
+| Tools | Read, Edit, Write, Grep, Glob, Bash | same | Read, Grep, Glob, Bash, Write | same |
+| Forge access | runs `forge dev` verbs itself | none (hook) | runs `forge review` verbs itself | none (hook) |
+| **Starting context** (first request) | **8.7k tokens** | **7.5k to 7.7k** | **8.1k** | **7.1k to 7.2k** |
+
+Reading it: the prompt plus the instructions are small in both (about 0.5k to 0.8k tokens). Most of the starting context (about
+7k) is Claude Code's own system prompt and tool definitions, which neither test controls. T2 starts about 1k smaller because the
+agent no longer carries `forge` instructions.
+
+## Results: agents only (tasks 1, 2, 3, 4, 6; task 5 has no agent in T2)
+
+| | T1 | T2 | Change |
+|---|---|---|---|
+| Cost | $0.480 | $0.340 | −29 % |
+| Model requests (turns) | 85 | 47 | −45 % |
+| of which developer | $0.348, 63 requests | $0.213, 30 requests | −39 % |
+| of which reviewer | $0.132, 22 requests | $0.127, 17 requests | −4 % |
+| Output tokens | 14.7k | 11.7k | −21 % |
+| Cache read tokens | 797k | 426k | −47 % |
+| Cache write tokens | 63.2k (1-hour) | 72.0k (5-minute) | +14 % |
+| Operator touches (all six tasks) | 16 | 6 | −63 % |
+
+Every task merged in both tests, every CI run was green at the first push, no change was requested. Wall time is not compared:
+T1's is the agents' session time, T2's includes the test driver and the hook's CI waits.
+
+**Where the $0.14 difference comes from:**
+
+| Part | Effect |
+|---|---|
+| Cache-write price: subagents write 5-minute entries ($2.50 per million tokens), top-level sessions 1-hour entries ($4.00) | −$0.108 |
+| Fewer cache-read tokens (fewer requests) | −$0.037 |
+| Less output | −$0.030 |
+| More cache-write tokens | +$0.035 |
+| **Total** | **−$0.140** |
+
+So most of the saving (77 %) is the cheaper price class Claude Code gives subagents, not less work. The real work saving is
+the 45 % fewer requests: the hook took the forge steps (read the task, set status, push, open the PR, wait for CI) away from the
+developer, 63 requests down to 30. At equal cache-write prices T2's agents would cost $0.448, 7 % below T1.
+
+## Where an agent's cost goes (T2, measured)
+
+| | Developer | Reviewer |
+|---|---|---|
+| Requests (five tasks) | 30 | 17 |
+| Output tokens ($10 per million) | 38 % of the cost | 29 % |
+| Cache write ($2.50 per million) | 49 % | 60 % |
+| Cache read ($0.10 per million) | 14 % | 11 % |
+| Fixed start-up (first request's cache write) | 22 % | 29 % |
+| Final answer: share of the output tokens | 20 % | 30 % |
+| Read-only requests (looking at files, not changing anything) | 11, at most 13 % of the cost | 5, at most 5 % |
+
+- Per token, output costs 100 times a cache read and 4 times a cache write. An agent's context is mostly cached, so output is
+  only 29 % to 38 % of its cost and writing new context is 49 % to 60 %.
+- The developer already reads the target files in one batched command: task 2 is 4 requests (read, write, commit, answer).
+- Showing the target code in the prompt moves those tokens from a tool result to the prompt: they are written to the cache either
+  way. It only removes the read request (its output and one re-read of the context): at most about 10 % of the agents' cost
+  (an upper bound; in practice about half), and the operator must pick the right excerpt. The sample project has two source files,
+  so exploration is cheap here; the effect would grow with the project, and so would the risk of a wrong excerpt.
+- Output that could shrink: the final answers are 20 % to 30 % of the output although the instructions say "one line".
+
+## Touches
+
+A **touch** is one action the operator must do to move work forward. T1: every script call (developer, reviewer, merge, plus
+`land.sh`), 2 to 3 per task. T2: one prompt per task, the hook does the rest. It measures human effort, not model cost.
+
+## Model and cost conversion
+
+Every recorded model reply of both tests used `claude-sonnet-5-5`, so there was no model mixing. Claude Code converts tokens to
+USD per model; the prices in the XML were derived from the data (they reproduce T1's reported cost per session within 0.09 %
+and T2's reported run cost to four decimals on all five tasks), so the per-agent costs are exact for this model. An earlier
+version of this review split the cost with generic price ratios that do not fit this model; that is replaced.
+
+## What the data cannot say
+
+- One run per test: no spread. A difference of a few percent is noise.
+- The operator's own cost (this session) is measured in neither test; it depends on how the operator works (one long session or one per task).
+- No red CI and no change request happened: the cost of a fix loop or a second review round is not here.
+- T1's task 3 resumed the developer session of task 2 and carries its history; it is not comparable with a fresh run.
+- The 5-minute versus 1-hour cache price class is Claude Code's behaviour for subagents and top-level sessions; it may change.

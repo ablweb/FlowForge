@@ -41,8 +41,8 @@ risk:
     approver: operator
     paths: [".forgejo/**", ".github/**", ".claude/**", "CLAUDE.md", "CODEOWNERS", "Makefile", "scripts/**"]
 
-# Native baseline (phase 2): one `claude -p` session per call of wf/agent.sh. Model and spend cap per role.
-# The sandbox keeps agents away from everything listed in protect_read (read) and from the class C paths (write).
+# Agents live in a restricted zone: the sandbox keeps them away from everything listed in protect_read (read) and from the
+# class C paths (write). The session model is chosen by whoever starts the main session; subagents inherit it.
 agents:
   protect_read: ["~/.ssh", "~/.aws", "~/.gnupg", "~/.claude", "~/.config"]   # agents never read these; cfg.py adds <repo>/.wf (tokens)
 

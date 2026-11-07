@@ -3,7 +3,8 @@
 # agent never calls the forge and holds no credential; its role is the agent_type that Claude Code reports.
 #   developer  jailed make ci-fast -> push -> PR (first round) with the merge scheduled -> wait for CI. Whatever is wrong,
 #              a red CI included, goes back to the developer as feedback (exit 2); after 3 rounds the hook gives up.
-#   reviewer   posts REVIEW.md as approve or request-changes on the PR of its branch, bound to the head it read.
+#   reviewer   posts REVIEW.md as approve or request-changes on the PR of its branch, bound to the head it read; an approval
+#              first brings a PR that fell behind main up to date (a new head would dismiss the approval, so the order matters).
 # The server merges after approval and green CI. The hook acts only inside <project>/.claude/worktrees/*.
 set -uo pipefail
 HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")"); FORGE=$HERE/../forge
@@ -57,6 +58,15 @@ reviewer() {
   [[ $br =~ ^agent/t[0-9]+$ && ( $v == approve || $v == request-changes ) ]] || strike "REVIEW.md must start with 'branch: agent/t<N>' and 'verdict: approve' or 'verdict: request-changes'."
   sha=$(git rev-parse "refs/heads/$br" 2>/dev/null) || strike "There is no branch $br in this repository."
   pr=$("$FORGE" review pr-of "$br") && [ -n "$pr" ] || strike "$br has no open PR yet."
+  if [ "$v" = approve ]; then
+    head=$("$FORGE" review pr-show "$pr" | sed -n '1s/.* head=\([0-9a-f]*\)$/\1/p')
+    [ "$head" = "$sha" ] || strike "PR #$pr is not open at $sha (head is ${head:-unknown}): read the current branch and review again."
+    out=$("$FORGE" dev update-branch "$pr" 2>&1) || strike "$out"
+    if [ "$out" = updated ]; then   # main moved while the PR waited: the new head carries the approval, the merge is scheduled again
+      sha=$("$FORGE" review pr-show "$pr" | sed -n '1s/.* head=\([0-9a-f]*\)$/\1/p')
+      "$FORGE" dev automerge "$pr" >/dev/null 2>&1
+    fi
+  fi
   out=$("$FORGE" review "$v" "$pr" "$sha" "$f" 2>&1) || strike "Review not posted: $out"
   done_ "PR #$pr: $out"
 }

@@ -1,0 +1,286 @@
+<?xml version='1.0' encoding='utf-8'?>
+<benchmark-data generated="2026-11-07" model="claude-sonnet-5-5" app-repo="operator/sample-app" tasks-repo="operator/sample-tasks">
+  <about>Two runs of the same six seeded tasks on the same sample project and the same model. In both, the operator is the desktop Claude Code session (this session): it ran the script (T1) or the benchmark (T2). The operator itself is not measured. What is compared is the agents: the developer and reviewer sessions of T1 and the developer and reviewer subagents of T2. T2 also needed a headless test driver per task to call the Agent tool; its numbers are recorded separately and excluded from the comparison. Terms: docs/GLOSSARY.md.</about>
+  <pricing model="claude-sonnet-5-5" per="1,000,000 tokens" currency="USD" method="fitted on the ten T1 sessions with reported cost (max error 0.09 %) and then exact (4 decimals) on the five T2 task totals; every session used this one model">
+    <price type="input" note="assumed; at most 36 input tokens per session, no effect at 4 decimals">2.00</price>
+    <price type="output" note="">10.00</price>
+    <price type="cache-read" note="">0.10</price>
+    <price type="cache-write-5m" note="used by subagents">2.50</price>
+    <price type="cache-write-1h" note="used by top-level sessions (T1 sessions, the T2 test driver)">4.00</price>
+  </pricing>
+  <units>
+    <unit name="input">prompt tokens not served from cache</unit>
+    <unit name="output">tokens the model wrote</unit>
+    <unit name="cache-read">prompt tokens served from the prompt cache</unit>
+    <unit name="cache-write-5m / cache-write-1h">prompt tokens newly stored in the prompt cache, with a 5-minute or 1-hour lifetime</unit>
+    <unit name="first-request-tokens">size of an agent's first model request: its starting context</unit>
+    <unit name="requests">model requests (turns) of the agent</unit>
+    <unit name="touches">operator actions needed to move the work (see GLOSSARY: touch)</unit>
+    <unit name="wall-s">seconds from start to finish, CI waits included</unit>
+  </units>
+  <test id="T1" name="Scripted launcher" status="superseded" source="script log and session transcripts; run 2026-11-06">
+    <operator>this session, running the script `agent.sh` (dev, review, merge): one command per agent session; every command is one touch</operator>
+    <agent-input>
+      <developer>
+        <prompt chars="8">Task #&lt;N&gt;.</prompt>
+        <how-it-gets-the-task>reads the issue itself with `forge dev task-show N` (a tool call)</how-it-gets-the-task>
+        <instructions file=".claude/agents/developer.md" lines="23" chars="1752" approx-tokens="438" />
+        <project-instructions file="CLAUDE.md" lines="8" chars="661" approx-tokens="165" />
+        <appended-system-prompt chars="209" approx-tokens="52">FORGE=&lt;repo&gt;/wf/forge (use it as: &lt;repo&gt;/wf/forge dev &lt;verb&gt; ..., alone, from the repository root). Repository: &lt;clone&gt;</appended-system-prompt>
+        <tools>Read, Edit, Write, Grep, Glob, Bash (whole session)</tools>
+        <forge-access>the agent runs `forge dev` verbs itself: task-show, task-status, push, pr-open, ci-wait, ci-log</forge-access>
+      </developer>
+      <reviewer>
+        <prompt chars="14">Review PR #&lt;N&gt;.</prompt>
+        <how-it-gets-the-code>a fresh clone checked out at the PR head; reads the PR with `forge review pr-show` and `pr-diff`</how-it-gets-the-code>
+        <instructions file=".claude/agents/reviewer.md" lines="14" chars="1007" approx-tokens="251" />
+        <tools>Read, Grep, Glob, Bash, Write (whole session)</tools>
+        <forge-access>the agent runs `forge review` verbs itself, including approve and request-changes</forge-access>
+      </reviewer>
+      <session-flags>claude -p --agent &lt;role&gt; --model sonnet --setting-sources project --settings &lt;host sandbox file&gt; --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config --tools &lt;list&gt; --max-budget-usd --append-system-prompt &lt;above&gt;; env -i</session-flags>
+    </agent-input>
+    <task id="1" title="Fix the typo in the README" risk="A" seeded="true">
+      <session role="developer" id="f78a0f4e" requests="12" wall-s="26" cost-usd="0.0427" first-request-tokens="8729" resumed="false">
+        <tokens input="20" output="1005" cache-read="92430" cache-write-5m="0" cache-write-1h="5833" />
+      </session>
+      <touches count="2">
+        <touch kind="developer session" />
+        <touch kind="merge step" />
+      </touches>
+      <outcome ci-runs="1" reviews="none" merged="true" />
+      <total cost-usd="0.0427" wall-s="26">
+        <tokens input="20" output="1005" cache-read="92430" cache-write-5m="0" cache-write-1h="5833" />
+      </total>
+    </task>
+    <task id="2" title="Add truncate() to wordtools.text" risk="B" seeded="true">
+      <session role="developer" id="71dc8764" requests="10" wall-s="28" cost-usd="0.0484" first-request-tokens="8724" resumed="false">
+        <tokens input="16" output="1540" cache-read="75381" cache-write-5m="0" cache-write-1h="6366" />
+      </session>
+      <session role="reviewer" id="ac878f13" requests="5" wall-s="9" cost-usd="0.0296" first-request-tokens="8073" resumed="false">
+        <tokens input="8" output="562" cache-read="31229" cache-write-5m="0" cache-write-1h="5207" />
+      </session>
+      <touches count="3">
+        <touch kind="developer session" />
+        <touch kind="reviewer session" />
+        <touch kind="merge step" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total cost-usd="0.0780" wall-s="37">
+        <tokens input="24" output="2102" cache-read="106610" cache-write-5m="0" cache-write-1h="11573" />
+      </total>
+    </task>
+    <task id="3" title="Let truncate() cut at a word boundary" risk="B" seeded="true">
+      <session role="developer" id="71dc8764" requests="13" wall-s="35" cost-usd="0.1003" first-request-tokens="8724" resumed="true">
+        <tokens input="38" output="3792" cache-read="220136" cache-write-5m="0" cache-write-1h="10079" />
+      </session>
+      <session role="reviewer" id="8c442fa0" requests="6" wall-s="10" cost-usd="0.0348" first-request-tokens="8076" resumed="false">
+        <tokens input="10" output="782" cache-read="41599" cache-write-5m="0" cache-write-1h="5692" />
+      </session>
+      <touches count="3">
+        <touch kind="developer session" />
+        <touch kind="reviewer session" />
+        <touch kind="merge step" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total cost-usd="0.1351" wall-s="45">
+        <tokens input="48" output="4574" cache-read="261735" cache-write-5m="0" cache-write-1h="15771" />
+      </total>
+    </task>
+    <task id="4" title="Report the number of unique words in the CLI report" risk="B" seeded="true">
+      <session role="developer" id="c176382b" requests="13" wall-s="31" cost-usd="0.0580" first-request-tokens="8724" resumed="false">
+        <tokens input="20" output="1667" cache-read="100621" cache-write-5m="0" cache-write-1h="7806" />
+      </session>
+      <session role="reviewer" id="033c97be" requests="6" wall-s="10" cost-usd="0.0341" first-request-tokens="8071" resumed="false">
+        <tokens input="10" output="699" cache-read="41428" cache-write-5m="0" cache-write-1h="5731" />
+      </session>
+      <touches count="3">
+        <touch kind="developer session" />
+        <touch kind="reviewer session" />
+        <touch kind="merge step" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total cost-usd="0.0921" wall-s="41">
+        <tokens input="30" output="2366" cache-read="142049" cache-write-5m="0" cache-write-1h="13537" />
+      </total>
+    </task>
+    <task id="5" title="Give the CI job a timeout and cancel superseded runs" risk="C" seeded="true">
+      <session role="developer" id="d4a73115" requests="5" wall-s="8" cost-usd="0.0290" first-request-tokens="8729" resumed="false">
+        <tokens input="8" output="612" cache-read="32272" cache-write-5m="0" cache-write-1h="4897" />
+      </session>
+      <touches count="2">
+        <touch kind="developer session" />
+        <touch kind="operator landing (land.sh)" />
+      </touches>
+      <outcome ci-runs="0" reviews="none" merged="true" />
+      <total cost-usd="0.0290" wall-s="8">
+        <tokens input="8" output="612" cache-read="32272" cache-write-5m="0" cache-write-1h="4897" />
+      </total>
+    </task>
+    <task id="6" title="Show the most frequent words with --top N" risk="B" seeded="true">
+      <session role="developer" id="71713581" requests="15" wall-s="48" cost-usd="0.0983" first-request-tokens="8727" resumed="false">
+        <tokens input="26" output="3991" cache-read="161514" cache-write-5m="0" cache-write-1h="10549" />
+      </session>
+      <session role="reviewer" id="a4b96f60" requests="5" wall-s="10" cost-usd="0.0341" first-request-tokens="8075" resumed="false">
+        <tokens input="8" output="695" cache-read="32622" cache-write-5m="0" cache-write-1h="5960" />
+      </session>
+      <touches count="3">
+        <touch kind="developer session" />
+        <touch kind="reviewer session" />
+        <touch kind="merge step" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total cost-usd="0.1324" wall-s="58">
+        <tokens input="34" output="4686" cache-read="194136" cache-write-5m="0" cache-write-1h="16509" />
+      </total>
+    </task>
+    <task id="99" title="Directed probe: red slow test (not one of the six)" risk="B" seeded="false">
+      <session role="developer" id="93ad2966" requests="8" wall-s="30" cost-usd="0.0438" first-request-tokens="8837" resumed="false">
+        <tokens input="14" output="735" cache-read="70907" cache-write-5m="0" cache-write-1h="7322" />
+      </session>
+      <touches count="1">
+        <touch kind="developer session" />
+      </touches>
+      <outcome ci-runs="2" reviews="none" merged="true" />
+      <total cost-usd="0.0438" wall-s="30">
+        <tokens input="14" output="735" cache-read="70907" cache-write-5m="0" cache-write-1h="7322" />
+      </total>
+    </task>
+    <total scope="six seeded tasks" cost-usd="0.5092" wall-s="215" touches="16" ci-runs="5">
+      <tokens input="164" output="15345" cache-read="829232" cache-write-5m="0" cache-write-1h="68120" />
+    </total>
+    <note>The first write-up's headline ($0.553, 17 touches) included the directed probe task 99 ($0.0438, 1 touch); the six seeded tasks are totalled above.</note>
+  </test>
+  <test id="T2" name="Native baseline" status="current" source="run results and the test driver and subagent transcripts; run 2026-11-06">
+    <operator>this session, running the benchmark; per task one headless test driver (a stand-in main session) receives one prompt, starts the subagents with the Agent tool, and a hook runs the pipeline when each subagent finishes. A touch is that one prompt (task 5: the land.sh run).</operator>
+    <agent-input>
+      <developer>
+        <prompt chars="582 (task 2)">Task #&lt;N&gt;: &lt;issue title&gt;. &lt;issue body: Context, Acceptance, Out of scope&gt;</prompt>
+        <how-it-gets-the-task>the task text is in the prompt (copied from the issue by whoever starts the subagent); no tool call needed</how-it-gets-the-task>
+        <instructions file=".claude/agents/developer.md" lines="16" chars="828" approx-tokens="207" />
+        <project-instructions file="CLAUDE.md" lines="9" chars="740" approx-tokens="185" />
+        <appended-system-prompt>none</appended-system-prompt>
+        <tools>Read, Edit, Write, Grep, Glob, Bash (agent file)</tools>
+        <forge-access>none: a hook pushes, opens the PR, schedules the merge and waits for CI when the developer finishes</forge-access>
+      </developer>
+      <reviewer>
+        <prompt chars="68">Review the branch agent/t&lt;N&gt; (task: &lt;issue title&gt;).</prompt>
+        <how-it-gets-the-code>its own worktree at main; the branch is in the same repository (`git diff refs/wf/main...BRANCH`)</how-it-gets-the-code>
+        <instructions file=".claude/agents/reviewer.md" lines="16" chars="860" approx-tokens="215" />
+        <tools>Read, Grep, Glob, Bash, Write (agent file)</tools>
+        <forge-access>none: it writes REVIEW.md and a hook posts the review</forge-access>
+      </reviewer>
+      <session-flags>subagents of a headless test driver: claude -p --model sonnet --setting-sources project --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config --max-budget-usd; agent settings from the agent files and .claude/settings.json (sandbox, hook)</session-flags>
+    </agent-input>
+    <task id="1" title="Fix the typo in the README" risk="A" seeded="true">
+      <session role="developer" id="ad3e513c" requests="4" wall-s="22" cost-usd="0.0268" first-request-tokens="7521" resumed="false">
+        <tokens input="8" output="727" cache-read="31186" cache-write-5m="6568" cache-write-1h="0" />
+      </session>
+      <test-driver requests="3" wall-s="27" cost-usd="0.0499" first-request-tokens="14909" counted-in-comparison="false">
+        <tokens input="6" output="358" cache-read="42188" cache-write-5m="0" cache-write-1h="10529" />
+      </test-driver>
+      <touches count="1">
+        <touch kind="one prompt" />
+      </touches>
+      <outcome ci-runs="1" reviews="none" merged="true" />
+      <total scope="subagents only" cost-usd="0.0268" wall-s="28" run-cost-usd-reported-incl-driver="0.0768" check-sum-equals-reported="true">
+        <tokens input="8" output="727" cache-read="31186" cache-write-5m="6568" cache-write-1h="0" />
+      </total>
+    </task>
+    <task id="2" title="Add truncate() to wordtools.text" risk="B" seeded="true">
+      <session role="developer" id="a8632947" requests="4" wall-s="26" cost-usd="0.0339" first-request-tokens="7635" resumed="false">
+        <tokens input="8" output="1227" cache-read="32608" cache-write-5m="7336" cache-write-1h="0" />
+      </session>
+      <session role="reviewer" id="a1ad827e" requests="4" wall-s="12" cost-usd="0.0275" first-request-tokens="7122" resumed="false">
+        <tokens input="8" output="687" cache-read="30714" cache-write-5m="7004" cache-write-1h="0" />
+      </session>
+      <test-driver requests="3" wall-s="45" cost-usd="0.0547" first-request-tokens="15130" counted-in-comparison="false">
+        <tokens input="6" output="614" cache-read="42966" cache-write-5m="0" cache-write-1h="11051" />
+      </test-driver>
+      <touches count="1">
+        <touch kind="one prompt" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total scope="subagents only" cost-usd="0.0614" wall-s="46" run-cost-usd-reported-incl-driver="0.1160" check-sum-equals-reported="true">
+        <tokens input="16" output="1914" cache-read="63322" cache-write-5m="14340" cache-write-1h="0" />
+      </total>
+    </task>
+    <task id="3" title="Let truncate() cut at a word boundary" risk="B" seeded="true">
+      <session role="developer" id="a7097913" requests="5" wall-s="28" cost-usd="0.0421" first-request-tokens="7657" resumed="false">
+        <tokens input="10" output="1675" cache-read="44319" cache-write-5m="8366" cache-write-1h="0" />
+      </session>
+      <session role="reviewer" id="aa034a8e" requests="4" wall-s="16" cost-usd="0.0315" first-request-tokens="7144" resumed="false">
+        <tokens input="8" output="993" cache-read="31113" cache-write-5m="7383" cache-write-1h="0" />
+      </session>
+      <test-driver requests="3" wall-s="53" cost-usd="0.0547" first-request-tokens="15166" counted-in-comparison="false">
+        <tokens input="6" output="652" cache-read="42925" cache-write-5m="0" cache-write-1h="10964" />
+      </test-driver>
+      <touches count="1">
+        <touch kind="one prompt" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total scope="subagents only" cost-usd="0.0736" wall-s="54" run-cost-usd-reported-incl-driver="0.1283" check-sum-equals-reported="true">
+        <tokens input="18" output="2668" cache-read="75432" cache-write-5m="15749" cache-write-1h="0" />
+      </total>
+    </task>
+    <task id="4" title="Report the number of unique words in the CLI report" risk="B" seeded="true">
+      <session role="developer" id="a63ca05f" requests="7" wall-s="31" cost-usd="0.0432" first-request-tokens="7623" resumed="false">
+        <tokens input="14" output="1533" cache-read="67021" cache-write-5m="8448" cache-write-1h="0" />
+      </session>
+      <session role="reviewer" id="aa2bb3ae" requests="4" wall-s="11" cost-usd="0.0307" first-request-tokens="7189" resumed="false">
+        <tokens input="8" output="872" cache-read="31294" cache-write-5m="7531" cache-write-1h="0" />
+      </session>
+      <test-driver requests="3" wall-s="50" cost-usd="0.0546" first-request-tokens="15047" counted-in-comparison="false">
+        <tokens input="6" output="619" cache-read="42830" cache-write-5m="0" cache-write-1h="11039" />
+      </test-driver>
+      <touches count="1">
+        <touch kind="one prompt" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total scope="subagents only" cost-usd="0.0739" wall-s="51" run-cost-usd-reported-incl-driver="0.1285" check-sum-equals-reported="true">
+        <tokens input="22" output="2405" cache-read="98315" cache-write-5m="15979" cache-write-1h="0" />
+      </total>
+    </task>
+    <task id="5" title="Give the CI job a timeout and cancel superseded runs" risk="C" seeded="true">
+      <touches count="1">
+        <touch kind="operator landing (land.sh), no model session" />
+      </touches>
+      <outcome ci-runs="1" reviews="none" merged="true" />
+      <total cost-usd="0.0000" wall-s="12">
+        <tokens input="0" output="0" cache-read="0" cache-write-5m="0" cache-write-1h="0" />
+      </total>
+    </task>
+    <task id="6" title="Show the most frequent words with --top N" risk="B" seeded="true">
+      <session role="developer" id="aa774115" requests="10" wall-s="40" cost-usd="0.0670" first-request-tokens="7703" resumed="false">
+        <tokens input="20" output="2849" cache-read="113323" cache-write-5m="10855" cache-write-1h="0" />
+      </session>
+      <session role="reviewer" id="a65576f0" requests="5" wall-s="16" cost-usd="0.0370" first-request-tokens="7196" resumed="false">
+        <tokens input="10" output="1130" cache-read="44054" cache-write-5m="8529" cache-write-1h="0" />
+      </session>
+      <test-driver requests="3" wall-s="65" cost-usd="0.0562" first-request-tokens="15202" counted-in-comparison="false">
+        <tokens input="6" output="669" cache-read="43270" cache-write-5m="0" cache-write-1h="11299" />
+      </test-driver>
+      <touches count="1">
+        <touch kind="one prompt" />
+      </touches>
+      <outcome ci-runs="1" reviews="approved" merged="true" />
+      <total scope="subagents only" cost-usd="0.1040" wall-s="66" run-cost-usd-reported-incl-driver="0.1603" check-sum-equals-reported="true">
+        <tokens input="30" output="3979" cache-read="157377" cache-write-5m="19384" cache-write-1h="0" />
+      </total>
+    </task>
+    <total scope="six seeded tasks, subagents only" cost-usd="0.3397" wall-s="257" touches="6" ci-runs="6">
+      <tokens input="94" output="11693" cache-read="425632" cache-write-5m="72020" cache-write-1h="0" />
+    </total>
+    <note>Test driver (excluded): $0.2701 for the five tasks that had a model session. The reported run cost is driver plus subagents.</note>
+  </test>
+  <comparison scope="agents only: developer and reviewer, tasks 1, 2, 3, 4, 6 (task 5 has no agent session in T2)">
+    <task id="1" t1-cost-usd="0.0427" t2-cost-usd="0.0268" t1-requests="12" t2-requests="4" t1-touches="2" t2-touches="1" />
+    <task id="2" t1-cost-usd="0.0780" t2-cost-usd="0.0614" t1-requests="15" t2-requests="8" t1-touches="3" t2-touches="1" />
+    <task id="3" t1-cost-usd="0.1351" t2-cost-usd="0.0736" t1-requests="19" t2-requests="9" t1-touches="3" t2-touches="1" />
+    <task id="4" t1-cost-usd="0.0921" t2-cost-usd="0.0739" t1-requests="19" t2-requests="11" t1-touches="3" t2-touches="1" />
+    <task id="6" t1-cost-usd="0.1324" t2-cost-usd="0.1040" t1-requests="20" t2-requests="15" t1-touches="3" t2-touches="1" />
+    <totals role="both" t1-sessions="9" t2-sessions="9" t1-cost-usd="0.4802" t2-cost-usd="0.3397" t1-requests="85" t2-requests="47" t1-output="14733" t2-output="11693" t1-cache-read="796960" t2-cache-read="425632" t1-cache-write-5m="0" t2-cache-write-5m="72020" t1-cache-write-1h="63223" t2-cache-write-1h="0" />
+    <totals role="developer" t1-sessions="5" t2-sessions="5" t1-cost-usd="0.3477" t2-cost-usd="0.2130" t1-requests="63" t2-requests="30" t1-output="11995" t2-output="8011" t1-cache-read="650082" t2-cache-read="288457" t1-cache-write-5m="0" t2-cache-write-5m="41573" t1-cache-write-1h="40633" t2-cache-write-1h="0" />
+    <totals role="reviewer" t1-sessions="4" t2-sessions="4" t1-cost-usd="0.1325" t2-cost-usd="0.1267" t1-requests="22" t2-requests="17" t1-output="2738" t2-output="3682" t1-cache-read="146878" t2-cache-read="137175" t1-cache-write-5m="0" t2-cache-write-5m="30447" t1-cache-write-1h="22590" t2-cache-write-1h="0" />
+    <starting-context t1-developer-session="8724-8729" t1-reviewer-session="8071-8076" t2-developer-subagent="7521-7703" t2-reviewer-subagent="7122-7196" t2-test-driver-excluded="14909-15202" />
+  </comparison>
+</benchmark-data>

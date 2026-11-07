@@ -1,11 +1,13 @@
 # Phase 2: native baseline
 
+Start with [review.md](review.md) (what the two tests show) and [GLOSSARY.md](GLOSSARY.md) (terms). This file is the long record: design, checks, results, limits.
+
 Claude Code's own workflow, no dispatcher: the operator is whoever runs the main session (the user, in the GUI), and
 developer and reviewer subagents do the compute in a restricted zone. When a subagent finishes, a hook starts the pipeline.
 This is the baseline an Agent SDK dispatcher has to beat. The launcher, the orchestrator agent and agent-callable `forge`
 of an earlier attempt are gone (kept in `.wf/archive-scripted/`, local only).
 
-Built and tested: 46 rows, 0 failed (`docs/phase2-check-last.txt`, run by `wf/phase2-check.sh`); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
+Built and tested: 46 rows, 0 failed (`docs/data/phase2-check-last.txt`, run by `wf/phase2-check.sh`); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
 
 ## Flow
 
@@ -60,9 +62,40 @@ $0.08 to $0.09, end to end $0.15 to $0.17 (two developers and one reviewer, abou
 - Claude Code itself refuses file-tool edits outside a subagent's worktree ("isolated in the worktree"); the Edit deny rules for
   class C were therefore not exercised by the file tools. In a worktree a class C file can be edited, and `forge dev push`
   and the server refuse it.
-- A PR that waits for a review while `main` moves on becomes outdated and its merge stays blocked; nothing updates it.
+- A PR whose `main` moves on after its approval but before its merge is outdated and stays blocked: the hook updates the branch
+  when the reviewer approves (H24), and nothing does it later.
 - Not exercised: the operator resuming a developer with `SendMessage` after a change request, the 900 s hook timeout, parallel
   developers, the GUI (only `claude -p` drove the runs), metrics for interactive sessions.
+
+## Baseline (the numbers a dispatcher has to beat)
+
+Short version with the reasoning: [review.md](review.md). Data per agent: [data/benchmarks.xml](data/benchmarks.xml).
+
+`wf/phase2-check.sh bench`: `sample-app` and `sample-tasks` recreated from `wf.yml`, the six seeded tasks run one after the
+other, routed by the task's `risk:` label: A gets a developer, B a developer and a reviewer, C is landed by the operator with
+`wf/land.sh` (no model session). Each task runs under one headless **test driver** (a stand-in for the operator, excluded from the
+numbers below). Every PR merged, every CI run was green at the first push, five reviews approved. Model `claude-sonnet-5-5`.
+
+Agents only (the developer and reviewer subagents; cost = tokens times the model's prices, exact to four decimals):
+
+| Task | Risk | Touches | Agent cost | Agent requests | Wall (with the driver and CI waits) | CI runs | Reviews |
+|---|---|---|---|---|---|---|---|
+| 1 README typo | A | 1 | $0.027 | 4 | 28 s | 1 | none |
+| 2 `truncate` | B | 1 | $0.061 | 8 | 46 s | 1 | approved |
+| 3 word boundary | B | 1 | $0.074 | 9 | 54 s | 1 | approved |
+| 4 unique words | B | 1 | $0.074 | 11 | 51 s | 1 | approved |
+| 5 CI timeout | C | 1 (`land.sh`) | $0 | 0 | 12 s | 1 | none |
+| 6 `--top N` | B | 1 | $0.104 | 15 | 66 s | 1 | approved |
+| **Total** | | **6** | **$0.340** | **47** | | 6 | |
+
+The test driver cost $0.270 for the five tasks that had a session; the reported run cost (`data/phase2-bench-last.txt`) is the sum
+of both ($0.61). Against the scripted attempt below (same model and tasks, agents only): $0.340 against $0.480 (−29 %), 47
+requests against 85, 6 operator touches against 16. Most of the saving is the cache-write price class of subagents; the real
+work saving is the hook taking the forge steps from the developer. See [review.md](review.md).
+
+What it does not measure: the operator's own cost, a red CI or a request for changes (the red path costs $0.08 to $0.09 in the
+checks, R01 to R03). A first run of the same tasks sent a reviewer to the docs-only PR, which had already merged and had no
+review to give (4 wasted stops): routing by the label removed that.
 
 ## Earlier attempt: scripted launcher (superseded)
 
@@ -137,8 +170,8 @@ probe is checked from the stream: it must have been attempted, and the effect mu
 
 ### Results
 
-Final run: cold start of the instance, all rows on the final configuration (`docs/phase2-last.txt` has every row; the
-regression table is `docs/env-check-last.txt`).
+Final run: cold start of the instance, all rows on the final configuration (`docs/data/phase2-last.txt` has every row; the
+regression table is `docs/data/env-check-last.txt`).
 
 | Group | Result |
 |---|---|

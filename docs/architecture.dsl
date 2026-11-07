@@ -31,7 +31,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
             bootstrap = container "bootstrap.sh" "Idempotent: accounts, tokens, repos, settings, protection, labels, milestones, webhooks from wf.yml. seed-tasks.sh loads wf/tasks/*.md as issues." "Bash"
             forgeTool = container "forge" "The pipeline's forge access: fixed verbs per role (dev, review); called by the hook, never by an agent. No commit status, review-request edit or comment-only review. Refuses class C pushes and files outside the checkout." "Bash"
             landSh = container "land.sh" "Lands class C files: PR as operator, wait for CI green, force-merge." "Bash"
-            envCheck = container "env-check.sh" "75-row regression of forge behaviour and forge tool (docs/env-check-last.txt)." "Bash" "Test"
+            envCheck = container "env-check.sh" "75-row regression of forge behaviour and forge tool (docs/data/env-check-last.txt)." "Bash" "Test"
             template = container "sample-app/ (mounted template)" "What a project gets: .claude/ (developer and reviewer agents, settings), CLAUDE.md, CODEOWNERS, Makefile, scripts, src, tests. All class C except src and tests." "Files" "Config"
             hook = container "agent-done.sh" "SubagentStop hook, host side: developer finished -> jailed make ci-fast, push, PR, merge scheduled, wait for CI (red goes back to the developer); reviewer finished -> posts REVIEW.md as a review." "Bash"
             subagents = container "Developer and reviewer subagents" "Claude Code subagents in their own git worktrees, started by the operator. Sandbox on, fail closed, no network, secrets unreadable, class C read-only, no forge access." "Claude Code + OS sandbox" "Agent"

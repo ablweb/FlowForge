@@ -1,0 +1,112 @@
+# Glossary
+
+Every term the project uses, defined once. Docs use only these terms; a new term is added here first.
+Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONENTS.md) for the parts and [RULES.md](RULES.md) for the rules.
+
+## Naming
+
+| Term | Meaning |
+|---|---|
+| **wf** | Short name of this project, "workflow". Prefix of its containers (`forge-wf-*`) and its folder `wf/`. |
+| **workflow** | The whole chain from a task to a merged change: task, agent, pipeline, review, merge. |
+| **template** | The files and settings that give an existing project the workflow. Today it is `sample-app/` (the `.claude/` folder, `CLAUDE.md`, `CODEOWNERS`, CI file). |
+| **stack** | The local services the workflow runs on: Forgejo, its runner, Mailpit, the webhook receiver. |
+| **T1 / T2** | The two benchmark tests of the agents. T1 = scripted launcher (first attempt, superseded): one session per agent, started by a script. T2 = native baseline (current): subagents. In both the operator is this session and is not measured. Data: `docs/data/benchmarks.xml`. |
+
+## People and roles
+
+| Term | Meaning |
+|---|---|
+| **operator** | Whoever runs the main session and owns the repositories: the user in the Claude Code app, or a main session acting for them (in the benchmarks: the desktop session that ran them). Also the forge account `operator`. The only one who changes class C files. |
+| **agent** | A Claude model instance doing one job with limited tools. Here: the developer or the reviewer. |
+| **subagent** | An agent started by the main session with Claude Code's Agent tool. It has its own context and tools. |
+| **developer** | Subagent that implements one task on a branch. Defined in `sample-app/.claude/agents/developer.md`. |
+| **reviewer** | Subagent that reviews one branch and writes `REVIEW.md`. Defined in `reviewer.md`. |
+| **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
+| **test driver** | A headless main session the benchmark starts per task (T2) because something must call the Agent tool. It stands in for the operator, is not part of the workflow, and is excluded from the comparison. |
+| **bot accounts** | Forge accounts the pipeline uses so author, approver and merger differ: `bot-dev` (pushes, opens PRs), `bot-review` (posts reviews), `bot-merge` (merges). Agents never hold their tokens. |
+| **wf-admin** | Forge admin account used only by the scripts. |
+
+## Work items
+
+| Term | Meaning |
+|---|---|
+| **task** | One unit of work: an issue in `sample-tasks`. One task becomes one PR. |
+| **task number N** | The issue number; the branch is `agent/t<N>`. |
+| **risk label** | `risk:A`, `risk:B` or `risk:C` on a task. The operator routes by it: A developer only, B developer then reviewer, C the operator. |
+| **risk class** | Class A, B or C of a *change*, decided by the paths it touches (see [RULES.md](RULES.md)). The highest class among the changed files wins. |
+| **class C** | CI, ownership and agent settings: `.forgejo/**`, `.github/**`, `.claude/**`, `CLAUDE.md`, `CODEOWNERS`, `Makefile`, `scripts/**`. Changed by the operator only. |
+| **PR** | Pull request on the forge: the proposal to merge a branch into `main`. |
+| **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
+| **REVIEW.md** | The reviewer's verdict file: line 1 `branch: agent/t<N>`, line 2 `verdict: approve` or `verdict: request-changes`, then comments. |
+| **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
+| **verdict** | `approve` or `request-changes`. Nothing else exists. |
+
+## Pipeline
+
+| Term | Meaning |
+|---|---|
+| **pipeline** | What starts by itself when an agent finishes: sync, `ci-fast` in a jail, push, PR, scheduled merge, CI, review, merge. |
+| **pipeline hook** | `wf/hooks/agent-done.sh`: the program that runs the pipeline when a subagent finishes. |
+| **hook** | A command Claude Code runs on an event. It runs on the host, outside the sandbox. The event used here is `SubagentStop`. |
+| **feedback** | A hook refusing to let an agent finish and sending it the reason (exit code 2). The agent continues. |
+| **strike** | One round of feedback. After 3 the hook gives up and tells the operator. |
+| **sync** | Rebasing the branch onto the forge's `main` (`forge dev sync`), so it is not an outdated branch. |
+| **outdated branch** | A PR branch that is behind `main`. The forge refuses to merge it. |
+| **`ci-fast`** | `make ci-fast`: lint and the fast tests. Run by the developer before every commit and by the hook. |
+| **CI** | Continuous integration: `make ci` (lint, all tests, 100 % coverage, build) run by the forge's runner in a container on every PR. |
+| **CI run / CI round** | One CI execution on one head. A round is one fix attempt after a red run. |
+| **scheduled merge (auto-merge)** | A merge registered with the forge to happen by itself once checks pass and approvals exist. The pipeline sets it right after each push. |
+| **squash merge** | The merge style: all commits of the PR become one commit on `main`. The only one allowed. |
+| **force-merge** | A merge by `operator` that overrides the checks. The only way class C lands. |
+| **land / `land.sh`** | The operator tool that puts files into `sample-app` through a PR and a force-merge. |
+| **protected files** | Class C paths. Only `operator`'s force-merge can merge a PR that touches them. |
+| **`refs/wf/main`** | A local copy of the forge's `main`, refreshed by sync. The reviewer diffs against it. |
+
+## Agent environment
+
+| Term | Meaning |
+|---|---|
+| **restricted zone** | Where agents live: own worktree, sandbox, no forge access. Agents only compute. |
+| **worktree** | A second working folder of the same git repository. Each subagent gets one under `.claude/worktrees/`. |
+| **`isolation: worktree`** | The field in an agent file that makes Claude Code give the subagent its own worktree. |
+| **sandbox** | Claude Code's operating-system restriction on an agent's shell commands: no network, protected paths unreadable or read-only. |
+| **jail** | `wf/hooks/jail.sh`: a second restriction (bubblewrap) around `make ci-fast` when the hook runs it, because hooks are not sandboxed. |
+| **access token** | A secret that lets a script use the forge API. Kept in `.wf/run`, never shown, never given to agents. (Not an LLM token.) |
+| **native** | Using only Claude Code's built-in features (Agent tool, subagents, worktrees, hooks, sandbox) with no orchestration code of our own. |
+
+## Measurement
+
+| Term | Meaning |
+|---|---|
+| **touch (operator touch)** | One action the operator must perform to move work forward: one prompt to the main session, or one script call or `land.sh` run. Fewer touches = less human driving. T1 needed 16 touches for the six tasks (every script call counted); T2 needs 6 (one prompt per task). |
+| **token** | The unit of text a model reads or writes. |
+| **input / output** | Prompt tokens not served from cache / tokens the model wrote. |
+| **prompt cache** | Storage of an already-sent prompt prefix. **Cache write** = tokens newly stored, with a 5-minute or a 1-hour lifetime (subagents use 5-minute, top-level sessions 1-hour; the 1-hour write costs more). **Cache read** = tokens reused, the cheapest kind. Prices: `docs/data/benchmarks.xml`. |
+| **context** | Everything an agent sends in one request: system prompt, tool list, instructions, history. |
+| **starting context** | The size of an agent's first request (`first-request-tokens` in the data). |
+| **turn** | One model request and answer inside a session. |
+| **wall time** | Seconds from start to finish, CI waits included. |
+| **cost (USD)** | Tokens times the model's per-token prices, computed by Claude Code per model (all runs used `claude-sonnet-5-5`). An estimate, not a bill. |
+| **baseline** | The measured numbers of T2: what a later dispatcher has to beat. |
+| **benchmark tasks** | The six seeded tasks in `wf/tasks/`: README typo (A), `truncate` (B), word boundary (B), unique words (B), CI timeout (C), `--top N` (B). |
+
+## Checks
+
+| Term | Meaning |
+|---|---|
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (75 rows). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks of the agent zone and the pipeline, plus the benchmark. |
+| **row** | One line of a check table. Prefixes: `S` scenario, `T` forge tool, `H` hook, `J` jail, `W` agent zone, `R` red path, `E`/`B` end-to-end and benchmark. |
+| **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
+| **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
+
+## Out of scope for now
+
+| Term | Meaning |
+|---|---|
+| **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
+| **UI** | A user interface over the workflow. Not started. |
+| **Structurizr DSL** | Text format for architecture (C4) models. `docs/architecture.dsl` is hand-written; automating it in the pipeline is not started. |
+| **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |
+| **`agentForge.old`** | The earlier custom runtime, paused. Not part of this project. |

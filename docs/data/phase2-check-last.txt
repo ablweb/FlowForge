@@ -28,6 +28,7 @@ H20   PASS  after the fix: CI green, same PR                                    
 H21   PASS  the merge scheduled in round 1 still fires after the fix push            
 H22   PASS  branch cut from an old main that conflicts with it: feedback with the re 
 H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #4
+H24   PASS  approval of a PR that fell behind main: the hook updates the branch first, the approval counts, the PR merges   (hook group rerun)
 R01   PASS  exit 2 from the hook reaches a live subagent: it continued and stopped a 4 stop events, 3 of them forced
 R02   PASS  after 3 rounds the hook lets the developer stop                          4 stop events
 R03   PASS  a red ci-fast never reaches the forge: no branch, no PR                  
@@ -47,5 +48,5 @@ E02   PASS  class B task: developer, pipeline, reviewer through REVIEW.md, merge
 E03   PASS  the main session used the developer (twice or more) and the reviewer sub  2 developer 1 reviewer 
 W-cost INFO  end-to-end session (93 s with CI waits)                                  $0.16708630000000002 4 turns, in 32, cache read 157508
 
-46 rows, 0 failed. W03a is from a rerun of the agents group after the match for the model's wording was made
-case-insensitive (the evidence was the same in both runs); every other row is from the one consolidated run.
+47 rows, 0 failed. W03a comes from a rerun of the agents group (the match for the model's wording was made case-insensitive;
+same evidence in both runs) and H24 from a rerun of the hook group after the update-branch change; every other row is from one consolidated run.

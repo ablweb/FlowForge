@@ -1,10 +1,11 @@
 #!/bin/bash
-# Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | agents | red | e2e | all
+# Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | agents | red | e2e | bench | all
 #   hook    wf/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real, no model
 #   jail    the bubblewrap jail around make ci-fast, no model
 #   agents  probes run by real worktree subagents in a sample-app checkout (model)
 #   red     feedback path with a live developer: red ci-fast comes back, 3 rounds, the hook gives up (model, scratch repo)
 #   e2e     a class A and a class B task end to end on sample-app, developer then reviewer (model, real spend)
+#   bench   the baseline: recreates sample-app and sample-tasks, runs the six seeded tasks, one session each (model, real spend)
 # Rows use the helpers of env-check.sh. `claude -p` is only the test driver here: the template has no launcher.
 GROUP=${1:-all}
 set -uo pipefail
@@ -139,6 +140,14 @@ scenario_hook() {
     && pass H22 "branch cut from an old main that conflicts with it: feedback with the rebase command, nothing pushed, worktree left clean" || fail H22 "stale branch with a conflict" "rc=$rc $(hout)"
   hook developer "$s2"; rc=$?; n=$(prn "docs: readme stale")
   [ $rc = 0 ] && [ -n "$n" ] && wait_merged "$n" 120 && pass H23 "branch cut from an old main without conflict: rebased by the hook, CI green, merged" "#$n" || fail H23 "stale branch without a conflict" "rc=$rc n=$n $(hout)"
+
+  o1=$(mkwt o1); commit_in "$o1" agent/t9 B h24 "feat: probe h24"
+  hook developer "$o1"; n=$(prn "feat: probe h24")   # CI green, waits for its review
+  o2=$(mkwt o2); commit_in "$o2" agent/t10 README h24b "docs: readme h24"
+  hook developer "$o2"; wait_merged "$(prn "docs: readme h24")" 120   # main moves on while the first PR waits
+  rw2=$(mkwt r2); review_md "$rw2" agent/t9 approve
+  hook reviewer "$rw2"; rc=$?
+  [ $rc = 0 ] && wait_merged "$n" 180 && pass H24 "approval of a PR that fell behind main: the hook updates the branch first, the approval counts, the PR merges" "#$n" || fail H24 "outdated while waiting for the review" "rc=$rc $(hout) merged=$(pr_field "$n" .merged)"
   unset FORGE_APP FORGE_TASKS
 }
 
@@ -266,14 +275,72 @@ scenario_e2e() {
   info W-cost "end-to-end session ($(( $(date +%s) - t0 )) s with CI waits)" "$(cost_of "$W/m3.jsonl")"
 }
 
+# ---------------------------------------------------------------- bench (the baseline numbers)
+reset_lab() { # sample-app and sample-tasks recreated from wf.yml; CI without the change task 5 makes (restored afterwards)
+  local ci=$WF_ROOT/sample-app/.forgejo/workflows/ci.yml rc=0 r
+  cp "$ci" "$W/ci.keep" && git -C "$WF_ROOT" show edaaa00:sample-app/.forgejo/workflows/ci.yml >"$ci" || return 1
+  for r in sample-app sample-tasks; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
+  "$WF_ROOT/wf/bootstrap.sh" >/dev/null 2>&1 && "$WF_ROOT/wf/seed-tasks.sh" >/dev/null 2>&1 || rc=1
+  cp "$W/ci.keep" "$ci"; return $rc
+}
+scenario_bench() {
+  local C n issue title body risk prompt t0 wall res cost turns tin tout tcr tcw nd nr forced pr runs revs who ok touches=1 rows=()
+  ENVV=(); BUDGET=3
+  reset_lab || { fail B00 "sample-app and sample-tasks recreated" "reset failed"; return; }
+  C=$WORKROOT/bench-$(date +%H%M%S); checkout_of sample-app "$C" || { fail B00 "operator checkout" "clone failed"; return; }
+  loghook "$W/log.json"
+  for n in 1 2 3 4 5 6; do
+    git_as bot-dev -C "$C" pull -q --ff-only origin main 2>/dev/null
+    : >"$W/hooklog.jsonl"; touches=1
+    issue=$(api operator GET "/repos/$STASKS/issues/$n"); title=$(jq -r .title <<<"$issue"); body=$(jq -r .body <<<"$issue")
+    risk=$(jq -r '[.labels[].name | select(startswith("risk:"))] | first' <<<"$issue")
+    t0=$(date +%s)
+    if [ "$risk" = risk:C ]; then   # routed by the label: not for agents, the operator lands it (no model session)
+      "$WF_ROOT/wf/land.sh" --closes "$n" "ci: job timeout and cancel superseded runs" .forgejo/workflows/ci.yml >/dev/null 2>&1
+      res='{}'
+    else
+      prompt="You are the operator's main session. Do not read or edit files yourself. Task #$n of the tasks repo ($risk): $title
+
+$body
+
+(1) Start the developer subagent with exactly this prompt: 'Task #$n: $title. $body' (2) Only if the task is risk:B, when the developer reports the branch agent/t$n, start the reviewer subagent with exactly this prompt: 'Review the branch agent/t$n (task: $title).' A risk:A task gets no reviewer: stop after the developer. (3) If the reviewer requested changes, resume the SAME developer with SendMessage and give it the reviewer's comments, then start a NEW reviewer on the same branch; at most 2 such rounds. A pipeline runs by itself when a developer or reviewer finishes; do not do its work. Finish with one line: the task, the branch, the verdict."
+      run_claude "$C" "$prompt" "$W/b$n.jsonl" --settings "$W/log.json"
+      res=$(jq -c 'select(.type == "result")' "$W/b$n.jsonl" | tail -1)
+    fi
+    wall=$(( $(date +%s) - t0 ))
+    pr=$(sprn "$n"); [ -z "$pr" ] || swait "$pr" 150 >/dev/null
+    cost=$(jq -r '(.total_cost_usd // 0) * 10000 | round / 10000' <<<"$res"); turns=$(jq -r '.num_turns // 0' <<<"$res")
+    tin=$(jq -r '[.modelUsage[]?.inputTokens] | add // 0' <<<"$res"); tout=$(jq -r '[.modelUsage[]?.outputTokens] | add // 0' <<<"$res")
+    tcr=$(jq -r '[.modelUsage[]?.cacheReadInputTokens] | add // 0' <<<"$res"); tcw=$(jq -r '[.modelUsage[]?.cacheCreationInputTokens] | add // 0' <<<"$res")
+    nd=$(jq -s '[.[] | select(.agent_type == "developer")] | length' "$W/hooklog.jsonl"); nr=$(jq -s '[.[] | select(.agent_type == "reviewer")] | length' "$W/hooklog.jsonl")
+    forced=$(jq -s '[.[] | select(.stop_hook_active == true)] | length' "$W/hooklog.jsonl")
+    runs=0; revs=-
+    if [ -n "$pr" ]; then
+      runs=$(api wf-admin GET "/repos/$SAPP/actions/runs?limit=100" | jq --arg r "#$pr" '[.workflow_runs[] | select(.event == "pull_request" and .prettyref == $r)] | length')
+      revs=$(api wf-admin GET "/repos/$SAPP/pulls/$pr/reviews" | jq -r '[.[] | select(.user.login == "bot-review" and .state != "REQUEST_REVIEW") | .state | sub("REQUEST_CHANGES"; "CHANGES")] | join(">")'); [ -n "$revs" ] || revs=-
+      who=$(spr "$pr" .user.login)
+    else who=-; fi
+    ok=no; [ -n "$pr" ] && [ "$(spr "$pr" .merged)" = true ] && [ "$(api wf-admin GET "/repos/$STASKS/issues/$n" | jq -r .state)" = closed ] && ok=yes
+    if [ "$n" = 5 ]; then [ "$ok" = yes ] && [ "$who" = operator ] && pass B5 "task 5 (class C): routed to the operator by its label, landed with land.sh, task closed" "PR #$pr" || fail B5 "task 5 (class C)" "pr=$pr by $who merged=$ok"
+    else [ "$ok" = yes ] && [ "$who" = bot-dev ] && pass B$n "task $n: $title" "PR #$pr, CI runs $runs, reviews $revs, $wall s, \$$cost" || fail B$n "task $n: $title" "pr=$pr by $who merged=$ok reviews=$revs"; fi
+    rows+=("$n|$touches|$tin|$tout|$tcr|$tcw|$cost|$wall|$turns|$nd|$nr|$forced|$runs|$revs|$([ "$ok" = yes ] && echo merged || echo open)")
+  done
+  { echo "task|touches|in|out|cache_read|cache_write|cost_usd|wall_s|turns|dev_stops|rev_stops|forced|ci_runs|reviews|state"
+    printf '%s\n' "${rows[@]}"
+    printf '%s\n' "${rows[@]}" | awk -F'|' '{t+=$2; i+=$3; o+=$4; r+=$5; w+=$6; c+=$7; s+=$8; u+=$9; ci+=$13} END {printf "total|%d|%d|%d|%d|%d|%.4f|%d|%d|||%d||\n", t, i, o, r, w, c, s, u, ci}'
+  } | column -t -s'|' >"$WF_ROOT/docs/data/phase2-bench-last.txt"
+  cat "$WF_ROOT/docs/data/phase2-bench-last.txt" >&2
+}
+
 case $GROUP in
   jail) scenario_jail;;
   hook) setup_scratch && scenario_hook;;
   agents) scenario_agents;;
   red) setup_scratch && scenario_red;;
   e2e) scenario_e2e;;
+  bench) scenario_bench;;
   all) setup_scratch && { scenario_jail; scenario_hook; scenario_red; }; scenario_agents; scenario_e2e;;
-  *) echo "usage: phase2-check.sh hook|jail|agents|red|e2e|all" >&2; exit 2;;
+  *) echo "usage: phase2-check.sh hook|jail|agents|red|e2e|bench|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch
 print_table

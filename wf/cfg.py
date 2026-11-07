@@ -102,10 +102,10 @@ def claude_project():
         "autoMemoryEnabled": False,
         "sandbox": {
             "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
-            "filesystem": {"denyRead": [f"{root}/.wf"] + a["protect_read"], "denyWrite": mounts},
+            "filesystem": {"denyRead": ["/"], "allowRead": ["."] + a["readable_system"], "denyWrite": mounts},   # closed everywhere, open: the project (".") and the system runtime
             "network": {"allowedDomains": []},
         },
-        "permissions": {"deny": edit_deny(entries) + [f"Read(/{root}/.wf/**)"] + [f"Read({d}/**)" for d in a["protect_read"]]},
+        "permissions": {"deny": edit_deny(entries), "allow": ["Read(/**)", "Edit(/**)"]},   # inside the project only; an agent (permissionMode dontAsk) gets nothing else
         "hooks": {"SubagentStop": [{"hooks": [hook]}]},
     }
     return json.dumps(settings, indent=2)

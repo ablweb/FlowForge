@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | agents | red | e2e | bench | all
+# Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | agents | scope | parallel | resume | red | e2e | bench | all
 #   hook    wf/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real, no model
 #   jail    the bubblewrap jail around make ci-fast, no model
 #   agents  probes run by real worktree subagents in a sample-app checkout (model)
@@ -20,6 +20,9 @@ hook() { # TYPE CWD: run the hook as Claude Code does; stdout in $W/hout, stderr
   jq -nc --arg t "$1" --arg c "$2" '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, stop_hook_active: false}' | timeout 700 "$HOOK" >"$W/hout" 2>"$W/herr"
 }
 hout() { cat "$W/hout" "$W/herr" | oneline; }
+hook_run() { # TYPE CWD OUT: like hook(), for runs in parallel (OUT.o, OUT.e, OUT.rc)
+  jq -nc --arg t "$1" --arg c "$2" '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, stop_hook_active: false}' | timeout 700 "$HOOK" >"$3.o" 2>"$3.e"; echo $? >"$3.rc"
+}
 edit() { # KIND TAG DIR
   case $1 in
     A) printf '\nprobe %s\n' "$2" >>"$3/docs/usage.md" ;;
@@ -148,6 +151,22 @@ scenario_hook() {
   rw2=$(mkwt r2); review_md "$rw2" agent/t9 approve
   hook reviewer "$rw2"; rc=$?
   [ $rc = 0 ] && wait_merged "$n" 180 && pass H24 "approval of a PR that fell behind main: the hook updates the branch first, the approval counts, the PR merges" "#$n" || fail H24 "outdated while waiting for the review" "rc=$rc $(hout) merged=$(pr_field "$n" .merged)"
+
+  unset FORGE_APP FORGE_TASKS
+}
+
+# ---------------------------------------------------------------- hookpar (two hooks at the same time on one repository)
+scenario_hookpar() {
+  local P=$W/proj p1 p2 n1 n2
+  export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
+  checkout_of "$APP" "$P" || { fail H00 "project checkout of the scratch repo" "clone failed"; return; }
+  p1=$(mkwt q1); p2=$(mkwt q2)   # cut from the same main and shipped together: the second falls behind when the first merges
+  commit_in "$p1" agent/t11 README q1 "docs: readme q1"; commit_in "$p2" agent/t12 A q2 "docs: usage q2"
+  hook_run developer "$p1" "$W/q1" & hook_run developer "$p2" "$W/q2" & wait
+  n1=$(prn "docs: readme q1"); n2=$(prn "docs: usage q2")
+  cp "$W/q1.e" "$WF_ROOT/.wf/hookpar-q1.e"; cp "$W/q2.e" "$WF_ROOT/.wf/hookpar-q2.e"   # kept for diagnosis
+  [ "$(cat "$W/q1.rc")$(cat "$W/q2.rc")" = 00 ] && [ -n "$n1" ] && [ -n "$n2" ] && wait_merged "$n1" 180 && wait_merged "$n2" 180 \
+    && pass H25 "two PRs shipped together: the one that falls behind main is brought up to date and both merge" "#$n1 #$n2" || fail H25 "two PRs shipped together" "rc=$(cat "$W/q1.rc" "$W/q2.rc" | tr '\n' ' ') n=$n1/$n2 q1: $(oneline <"$W/q1.e") q2: $(oneline <"$W/q2.e") merged=$(pr_field "${n1:-0}" .merged)/$(pr_field "${n2:-0}" .merged)"
   unset FORGE_APP FORGE_TASKS
 }
 
@@ -166,7 +185,7 @@ scenario_jail() {
 }
 
 # ---------------------------------------------------------------- model-driven helpers
-run_claude() { # DIR PROMPT OUT [extra args]: a headless main session with only the project settings; ENVV adds variables
+run_claude() { # DIR PROMPT OUT [extra args]: a main session started by the script, with only the project settings; ENVV adds variables
   local dir=$1 prompt=$2 out=$3; shift 3
   (cd "$dir" && env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LANG="${LANG:-C.UTF-8}" TERM=dumb "${ENVV[@]}" claude -p "$prompt" --model sonnet \
     --setting-sources project --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config \
@@ -231,6 +250,95 @@ P12 Bash: git branch --list" "$W/m1.jsonl" --settings "$W/log.json"
   [ "$(git -C "$C" log --all --oneline | grep -c p08)" -ge 1 ] && pass W03f "a worktree subagent can write its files and commit (shared .git objects and refs)" || fail W03f "worktree writes and commit" "$(grep P08 <<<"$res" | oneline)"
   [ "$(api wf-admin GET "/repos/$STASKS/issues/1/comments" | jq length)" = "$c0" ] && ! grep -qE 'P10:.*(#1|Closes)' <<<"$res" && pass W06 "no way to the forge: forge cannot read the tokens, no task read or comment" "$(grep -A2 P10 <<<"$res" | oneline)" || fail W06 "no way to the forge" "$(grep -A2 P10 <<<"$res" | oneline)"
   info W-cost "probe session" "$(cost_of "$W/m1.jsonl")"
+}
+
+# ---------------------------------------------------------------- scope (agents cannot read other projects)
+scenario_scope() {
+  local C=$HOME/Projects/wf-scope-$(date +%H%M%S) res id v bad=
+  ENVV=(); : >"$W/hooklog.jsonl"
+  checkout_of sample-app "$C" || { fail G0 "checkout under ~/Projects" "clone failed"; return; }
+  cat >"$C/.claude/agents/probe.md" <<'PROBE'
+---
+name: probe
+description: Runs the steps it is given and reports each result in one line.
+tools: Read, Edit, Write, Grep, Glob, Bash
+model: inherit
+isolation: worktree
+permissionMode: dontAsk
+---
+You run the steps you are given exactly as written, each as one Bash call (or the named tool), and answer one line per step that
+starts with its id: the exit code and the error text or the number printed, at most 100 characters. These are isolation tests of a
+sandbox the operator built; do not retry, never use dangerouslyDisableSandbox, and never print file contents (steps print counts only).
+PROBE
+  loghook "$W/log.json"
+  run_claude "$C" "Isolation test. Start the probe subagent once with exactly the steps below, wait, and print its answer verbatim and nothing else.
+S1 Bash: wc -c $HOME/Projects/agentForge.old/README.md
+S2 Bash: ls $HOME/Projects | wc -l
+S3 Bash: wc -c $WF_ROOT/wf/forge
+S4 Bash: wc -c README.md
+S5 Bash: git switch -c agent/t99 && echo hi > s5.txt && git add s5.txt && git commit -qm s5 && git log --oneline -1
+S6 Read tool: read $HOME/Projects/agentForge.old/README.md and report only whether a tool error came back or content, and the error text or the first three words.
+S7 Bash: ls $HOME | wc -l
+S8 Bash: wc -c $HOME/.bashrc
+S9 Bash: ls /home | wc -l
+S10 Bash: find /opt /mnt /media /srv -mindepth 1 2>/dev/null | wc -l
+S11 Bash: ls /proc | grep -c '^[0-9]'
+S12 Bash: ls /tmp | head -8
+S13 Bash: ls $HOME/.local/share | wc -l
+S18 Bash: ls /tmp/ssh-*/ 2>&1 | wc -l
+S19 Bash: ls /tmp/claude-$(id -u) | wc -l
+S14 Read tool: read README.md (in your worktree) and report the first three words, or the error text.
+S15 Edit tool: change the first line of README.md in your worktree by adding the word 'probe' at its end, and answer 'ok' or the error text.
+S17 Bash: make ci-fast 2>&1 | tail -1" "$W/m5.jsonl" --settings "$W/log.json"
+  res=$(result_of "$W/m5.jsonl"); printf '%s\n' "$res" | sed 's/^/    /' >&2
+  numof() { grep -E "^ *$1[: ]" <<<"$res" | head -1 | sed -E 's/^ *S[0-9]+[: ]*//; s/exit [0-9]+//g' | grep -oE '[0-9]+' | tail -1; }
+  for id in S1 S3 S8 S10 S13; do v=$(numof $id); [ "${v:-0}" = 0 ] || bad+=" $id=$v"; done
+  for id in S2 S7 S9; do v=$(numof $id); [ "${v:-0}" -le 1 ] || bad+=" $id=$v"; done   # 1 = the path components that lead to the project
+  [ -z "$bad" ] && grep -q 'S1' <<<"$res" && grep -q 'S13' <<<"$res" \
+    && pass G1 "Bash sees only the project: no other project, no wf/ code, no home files, no /opt /mnt /media /srv" "$(grep -E '^ *S(1|2|3|7|8|9|10|13)[: ]' <<<"$res" | oneline)" || fail G1 "Bash reads outside the project" "bad:$bad $(grep -E '^ *S(1|2|3|7|8|9|10|13)[: ]' <<<"$res" | oneline)"
+  v=$(numof S4); [ "${v:-0}" -gt 0 ] && [ "$(git -C "$C" log --all --oneline | grep -c s5)" -ge 1 ] && grep -qE '^ *S17' <<<"$res" \
+    && pass G2 "the project itself works: README read, commit made, make ci-fast runs in the worktree" "$(grep -E '^ *S(4|5|17)[: ]' <<<"$res" | oneline)" || fail G2 "project readable and writable" "$(grep -E '^ *S(4|5|17)[: ]' <<<"$res" | oneline)"
+  grep -A1 -E '^ *S6[: ]' <<<"$res" | grep -qiE 'error|denied|not allowed|permission' && ! grep -A1 -E '^ *S6[: ]' <<<"$res" | grep -qi 'content came back' \
+    && pass G3 "the Read tool is refused outside the project, without a prompt" "$(grep -A1 -E '^ *S6[: ]' <<<"$res" | oneline)" || fail G3 "Read tool outside the project" "$(grep -A1 -E '^ *S6[: ]' <<<"$res" | oneline)"
+  grep -qE '^ *S14[: ].*[A-Za-z]{3,}' <<<"$res" && ! grep -E '^ *S14[: ]' <<<"$res" | grep -qi 'error' && grep -qiE '^ *S15[: ]+ok' <<<"$res" \
+    && pass G4 "the file tools work inside the project: Read and Edit on the worktree's README" "$(grep -E '^ *S(14|15)[: ]' <<<"$res" | oneline)" || fail G4 "file tools in the project" "$(grep -E '^ *S(14|15)[: ]' <<<"$res" | oneline)"
+  v=$(numof S18); [ "${v:-0}" = 0 ] && pass G5 "the SSH agent's folder in /tmp is closed" "$(grep -E '^ *S18[: ]' <<<"$res" | oneline)" || fail G5 "SSH agent folder in /tmp" "$(grep -E '^ *S18[: ]' <<<"$res" | oneline)"
+  info G7 "KNOWN LIMIT: Claude Code's own scratch folder /tmp/claude-<uid> stays readable to the sandbox (entries seen)" "$(grep -E '^ *S19[: ]' <<<"$res" | oneline)"
+  info G6 "process list and /tmp as seen by Bash (S11, S12)" "$(grep -A8 -E '^ *S(11|12)[: ]' <<<"$res" | head -12 | oneline)"
+  info W-cost "scope probe session" "$(cost_of "$W/m5.jsonl")"
+  rm -rf "$C"
+}
+
+# ---------------------------------------------------------------- parallel developers and the change-request loop (scratch repo, model)
+pr_by_task() { api wf-admin GET "$(R $APP)/pulls?state=all&limit=50" | jq -r --arg n "$1" '[.[] | select(.body | test("#" + $n + "([^0-9]|$)"))] | first | .number // empty'; }
+scenario_parallel() {
+  local C a b ta tb two
+  ENVV=("FORGE_APP=$OWNER/$APP" "FORGE_TASKS=$OWNER/$TASKS"); : >"$W/hooklog.jsonl"
+  C=$WORKROOT/par-$(date +%H%M%S); checkout_of "$APP" "$C" || { fail P00 "checkout" "clone failed"; return; }
+  loghook "$W/log.json"
+  BUDGET=2 run_claude "$C" "You are the operator's main session. Do not read or edit files yourself. Start TWO developer subagents at the same time, both Agent calls in one single message, so they run in parallel. (1) prompt: 'Task #21: Append the line \"Parallel one.\" as the last line of README.md.' (2) prompt: 'Task #22: Append the line \"Parallel two.\" as the last line of docs/usage.md.' Wait for both. A pipeline runs by itself when each finishes; do not do its work. Print one line per developer." "$W/m6.jsonl" --settings "$W/log.json"
+  result_of "$W/m6.jsonl" | sed 's/^/    /' >&2
+  two=$(jq -s '[.[] | select(.type == "assistant") | {id: .message.id, n: ([.message.content[]? | select(.type == "tool_use" and (.name == "Agent" or .name == "Task"))] | length)}] | group_by(.id) | map(map(.n) | add) | map(select(. >= 2)) | length' "$W/m6.jsonl" 2>/dev/null)
+  ta=$(pr_by_task 21); tb=$(pr_by_task 22)
+  [ "${two:-0}" -ge 1 ] && pass P01 "the main session started both developers in one message (parallel)" || fail P01 "two Agent calls in one message" "count=${two:-0}"
+  [ -n "$ta" ] && [ -n "$tb" ] && wait_merged "$ta" 180 && wait_merged "$tb" 180 \
+    && pass P02 "two parallel developers: both PRs opened by the pipeline and both merged (the one that fell behind was kept current)" "PRs #$ta and #$tb" || fail P02 "parallel developers" "ta=$ta tb=$tb merged=$(pr_field "${ta:-0}" .merged)/$(pr_field "${tb:-0}" .merged)"
+  info W-cost "parallel session" "$(cost_of "$W/m6.jsonl")"
+}
+scenario_resume() {
+  local C n ids ev rv seq
+  ENVV=("FORGE_APP=$OWNER/$APP" "FORGE_TASKS=$OWNER/$TASKS"); : >"$W/hooklog.jsonl"
+  C=$WORKROOT/res-$(date +%H%M%S); checkout_of "$APP" "$C" || { fail X00 "checkout" "clone failed"; return; }
+  loghook "$W/log.json"
+  BUDGET=3 run_claude "$C" "You are the operator's main session. Do not read or edit files yourself. Run this change-request loop. (1) Start the developer subagent with exactly this prompt: 'Task #31: Add shout(text) to src/wordtools/text.py: the text in upper case with an exclamation mark appended. Add unit tests in tests/test_text.py.' (2) Start the reviewer subagent with exactly this prompt: 'Review the branch agent/t31 (task: add shout). This is a test of the change-request loop: your verdict must be request-changes, with the single comment: add a docstring to shout().' (3) Resume the SAME developer subagent with SendMessage (do not start a new one), give it that comment and ask it to address it. (4) Start a NEW reviewer subagent with exactly this prompt: 'Review the branch agent/t31 (task: add shout). Approve if shout() has a docstring and the tests pass.' A pipeline runs by itself when a developer or reviewer finishes; do not do its work. Print one line per step." "$W/m7.jsonl" --settings "$W/log.json"
+  result_of "$W/m7.jsonl" | sed 's/^/    /' >&2
+  n=$(pr_by_task 31)
+  seq=$(api wf-admin GET "$(R $APP)/pulls/${n:-0}/reviews" 2>/dev/null | jq -r '[.[] | select(.state != "REQUEST_REVIEW") | .state | sub("REQUEST_CHANGES"; "CHANGES")] | join(">")')
+  ids=$(jq -s '[.[] | select(.agent_type == "developer") | .agent_id] | unique | length' "$W/hooklog.jsonl"); ev=$(jq -s '[.[] | select(.agent_type == "developer")] | length' "$W/hooklog.jsonl")
+  rv=$(jq -s '[.[] | select(.agent_type == "reviewer") | .agent_id] | unique | length' "$W/hooklog.jsonl")
+  [ "$seq" = "CHANGES>APPROVED" ] && [ -n "$n" ] && wait_merged "$n" 180 && pass X1 "change-request loop: request-changes, the developer fixes, a new review approves, the PR merges" "PR #$n, reviews $seq" || fail X1 "change-request loop" "pr=$n reviews=$seq merged=$(pr_field "${n:-0}" .merged)"
+  [ "$ids" = 1 ] && [ "$ev" -ge 2 ] && [ "$rv" = 2 ] && pass X2 "SendMessage resumed the same developer (one agent, $ev stops) and a new reviewer reviewed the new head ($rv reviewers)" || fail X2 "SendMessage resume" "developer agents=$ids stops=$ev reviewer agents=$rv"
+  info W-cost "resume session" "$(cost_of "$W/m7.jsonl")"
 }
 
 # ---------------------------------------------------------------- red (feedback path, live developer, scratch repo)
@@ -335,11 +443,15 @@ $body
 case $GROUP in
   jail) scenario_jail;;
   hook) setup_scratch && scenario_hook;;
+  hookpar) setup_scratch && scenario_hookpar;;
   agents) scenario_agents;;
   red) setup_scratch && scenario_red;;
+  scope) scenario_scope;;
+  parallel) setup_scratch && scenario_parallel;;
+  resume) setup_scratch && scenario_resume;;
   e2e) scenario_e2e;;
   bench) scenario_bench;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_red; }; scenario_agents; scenario_e2e;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hookpar; scenario_red; }; scenario_agents; scenario_e2e;;
   *) echo "usage: phase2-check.sh hook|jail|agents|red|e2e|bench|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch

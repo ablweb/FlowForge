@@ -41,7 +41,7 @@ operator ─▶ main session ─▶ reviewer subagent ─ REVIEW.md ────
 | `forgejo.sh` | `up`, `down`, `status`, `reset` of the stack; `api` and `git` helpers. |
 | `bootstrap.sh` | Creates accounts, tokens, repositories, protection, labels, webhooks and the first commit from `wf.yml`; safe to rerun. |
 | `seed-tasks.sh`, `tasks/` | Load the six benchmark tasks as issues. |
-| `forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the pipeline hook only, never by an agent. |
+| `forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `merge-now`, `pr-behind`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the pipeline hook only, never by an agent. |
 | `hooks/agent-done.sh` | The pipeline hook (see [GLOSSARY](GLOSSARY.md)): runs when a subagent finishes. |
 | `hooks/jail.sh` | Runs a command in a bubblewrap jail: read-only filesystem, writable worktree, no network, no home folder. |
 | `land.sh` | Operator tool: puts class C files into `sample-app` through a PR and a force-merge. |
@@ -77,19 +77,22 @@ Entry points in the root `Makefile`: `image`, `up`, `down`, `bootstrap`, `seed`,
 | Where | Setting | Value here |
 |---|---|---|
 | Agent file (`.claude/agents/*.md`) | `name`, `description` | `developer`, `reviewer` |
-| | `tools` | developer: Read, Edit, Write, Grep, Glob, Bash. Reviewer: Read, Grep, Glob, Bash, Write |
+| | `tools` | developer: Read, Edit, Write, Bash. Reviewer: Read, Write, Bash (the minimum for the job) |
 | | `model` | `inherit`: the model of whoever started the session (benchmarks: `sonnet`) |
+| | `permissionMode` | `dontAsk`: anything not pre-approved is refused, no prompt |
 | | `isolation` | `worktree`: own worktree under `.claude/worktrees/` |
 | Project settings (`.claude/settings.json`, generated) | `autoMemoryEnabled` | `false` |
 | | `sandbox.enabled`, `failIfUnavailable` | `true`: no sandbox, no run |
 | | `sandbox.allowUnsandboxedCommands` | `false`: no escape from the sandbox |
 | | `sandbox.autoAllowBashIfSandboxed` | `true` |
 | | `sandbox.network.allowedDomains` | none: no network |
-| | `sandbox.filesystem.denyRead` | `.wf/`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.claude`, `~/.config` |
+| | `sandbox.filesystem.denyRead` | `/`: everything is closed |
+| | `sandbox.filesystem.allowRead` | `.` (the project) and the system runtime `/usr /bin /sbin /lib /lib64 /etc` |
 | | `sandbox.filesystem.denyWrite` | class C paths of the main checkout |
-| | `permissions.deny` | `Edit` on class C paths; `Read` on the same secret paths |
+| | `permissions.allow` | `Read` and `Edit` inside the project only |
+| | `permissions.deny` | `Edit` on class C paths |
 | | `hooks.SubagentStop` | `wf/hooks/agent-done.sh`, timeout 900 s |
-| Session flags used by the benchmark | `-p`, `--model sonnet`, `--setting-sources project`, `--permission-mode acceptEdits`, `--disable-slash-commands`, `--strict-mcp-config`, `--max-budget-usd`, `--output-format stream-json` | one headless session per task (the test driver); the first test also used `--agent`, `--tools`, `--append-system-prompt`, `--settings <host file>` and `env -i` |
+| Session flags used by the benchmark | `-p`, `--model sonnet`, `--setting-sources project`, `--permission-mode acceptEdits`, `--disable-slash-commands`, `--strict-mcp-config`, `--max-budget-usd`, `--output-format stream-json` | one session per task started by the check script (the test driver); the workflow itself is used from the Claude Code app; the first test also used `--agent`, `--tools`, `--append-system-prompt`, `--settings <host file>` and `env -i` |
 | Available, not used | agent-file fields `permissionMode`, `maxTurns`, `skills`, `mcpServers`, `memory`, `background`, `omitClaudeMd`, `hooks`, `autoCompactWindow`, `initialPrompt`; settings `agent`, `claudeMdExcludes` | |
 
 ## 6. Data and local state

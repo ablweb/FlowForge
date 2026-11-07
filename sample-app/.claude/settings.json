@@ -7,12 +7,16 @@
     "autoAllowBashIfSandboxed": true,
     "filesystem": {
       "denyRead": [
-        "/home/abel/Projects/agentForge/.wf",
-        "~/.ssh",
-        "~/.aws",
-        "~/.gnupg",
-        "~/.claude",
-        "~/.config"
+        "/"
+      ],
+      "allowRead": [
+        ".",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib64",
+        "/etc"
       ],
       "denyWrite": [
         ".forgejo",
@@ -43,13 +47,11 @@
       "Edit(/CLAUDE.md)",
       "Edit(/CODEOWNERS)",
       "Edit(/Makefile)",
-      "Edit(/scripts/**)",
-      "Read(//home/abel/Projects/agentForge/.wf/**)",
-      "Read(~/.ssh/**)",
-      "Read(~/.aws/**)",
-      "Read(~/.gnupg/**)",
-      "Read(~/.claude/**)",
-      "Read(~/.config/**)"
+      "Edit(/scripts/**)"
+    ],
+    "allow": [
+      "Read(/**)",
+      "Edit(/**)"
     ]
   },
   "hooks": {

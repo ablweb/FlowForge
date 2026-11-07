@@ -27,7 +27,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | # | Rule | Enforced by |
 |---|---|---|
 | 10 | Each subagent works in its own worktree, one task each. | `isolation: worktree`; the hook acts only inside `.claude/worktrees/` |
-| 11 | No network; `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.claude`, `~/.config` and the `.wf/` folder are unreadable. | sandbox |
+| 11 | An agent sees only its project and the system's runtime (`/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, read-only); everything else is closed, no network. It writes only in its worktree. The file tools are refused outside the project. | sandbox (allow-list), `permissionMode: dontAsk` |
 | 12 | Class C paths of the main checkout, `.git/config` and `.git/hooks` are read-only. | sandbox |
 | 13 | The branch is `agent/t<N>` (`git switch -c agent/t<N>`, no start point); files are staged by name; agents never fetch, pull or push. | agent files, `CLAUDE.md`, hook feedback |
 | 14 | A developer that finishes without a commit ships nothing. | hook |
@@ -37,7 +37,8 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | # | Rule | Enforced by |
 |---|---|---|
 | 15 | When a developer finishes: sync onto `main` → `ci-fast` in the jail → push → open the PR once → schedule the merge → wait for CI (up to 600 s). | hook |
-| 16 | A rebase conflict, a red `ci-fast`, a class C diff or a red CI goes back to the developer as feedback (the log included). | hook |
+| 16 | A rebase conflict, a red `ci-fast`, a class C diff or a red CI goes back to the developer as feedback (the log included). A CI that failed on the network goes to the operator instead. | hook |
+| 16b | While waiting for CI, an unapproved PR that falls behind `main` is updated; on green CI the hook merges now (the schedule is the fallback). | hook |
 | 17 | After 3 feedback rounds the hook gives up and tells the operator. | hook |
 | 18 | The PR title is the last commit's subject; the body is `Closes operator/sample-tasks#N`. | forge tool |
 | 19 | `make ci-fast` in the hook runs in the jail: read-only filesystem, no network, no home folder. | `jail.sh` |

@@ -23,7 +23,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **developer** | Subagent that implements one task on a branch. Defined in `sample-app/.claude/agents/developer.md`. |
 | **reviewer** | Subagent that reviews one branch and writes `REVIEW.md`. Defined in `reviewer.md`. |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
-| **test driver** | A headless main session the benchmark starts per task (T2) because something must call the Agent tool. It stands in for the operator, is not part of the workflow, and is excluded from the comparison. |
+| **test driver** | A main session the check script starts per task (T2), because the script has no app to type into and something must call the Agent tool. It stands in for the operator, is not part of the workflow, and is excluded from the comparison. |
 | **bot accounts** | Forge accounts the pipeline uses so author, approver and merger differ: `bot-dev` (pushes, opens PRs), `bot-review` (posts reviews), `bot-merge` (merges). Agents never hold their tokens. |
 | **wf-admin** | Forge admin account used only by the scripts. |
 

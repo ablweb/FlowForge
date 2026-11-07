@@ -24,7 +24,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
         }
 
         wf = softwareSystem "wf (this repo)" "Declarative config, bootstrap, narrow forge tool, hook that starts the pipeline, landing tool and test harnesses." {
-            wfyml = container "wf.yml" "Single source of truth: accounts and scopes, risk classes A/B/C, repo settings and protection, webhooks, agent model and budget, protect_read paths." "YAML" "Config"
+            wfyml = container "wf.yml" "Single source of truth: accounts and scopes, risk classes A/B/C, repo settings and protection, webhooks, agent model and budget, the readable system paths." "YAML" "Config"
             cfg = container "cfg.py" "Reads wf.yml and renders: CODEOWNERS (Go regexes), protected_file_patterns, path classify, and the project settings (sandbox, Edit/Read denies, SubagentStop hook)." "Python"
             lib = container "lib.sh" "Shared helpers: token files in .wf/run (mode 700), api and git_as wrappers so no token is on a command line." "Bash"
             forgejoSh = container "forgejo.sh" "up/down/status/reset of the podman stack; api and git helpers." "Bash"

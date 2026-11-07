@@ -41,10 +41,10 @@ risk:
     approver: operator
     paths: [".forgejo/**", ".github/**", ".claude/**", "CLAUDE.md", "CODEOWNERS", "Makefile", "scripts/**"]
 
-# Agents live in a restricted zone: the sandbox keeps them away from everything listed in protect_read (read) and from the
-# class C paths (write). The session model is chosen by whoever starts the main session; subagents inherit it.
 agents:
-  protect_read: ["~/.ssh", "~/.aws", "~/.gnupg", "~/.claude", "~/.config"]   # agents never read these; cfg.py adds <repo>/.wf (tokens)
+  # An agent may read its own project and the system's runtime (read-only), nothing else: everything is closed and these are
+  # opened (an allow-list, enforced by Claude Code's sandbox). It writes only in its worktree.
+  readable_system: ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]
 
 repos:
   sample-app:

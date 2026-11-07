@@ -2,7 +2,7 @@
 # forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (wf/hooks/agent-done.sh), never by an
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
 # review-request edit, no comment-only review. Tokens stay in .wf/run.
-#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-show N
+#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | merge-now N | pr-show N
 #                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-progress|in-review|blocked | task-comment N FILE
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE] | request-changes N SHA FILE
 # Verbs that touch local state (push, pr-open, FILE arguments) only work inside a managed checkout (FORGE_WORK, default
@@ -75,7 +75,8 @@ case $role/$verb in
     clone >/dev/null || exit 2; b=$(branch) || exit 2
     t=$(mktemp -d "$STATE/sync.XXXXXX"); trap 'rm -f "$BODY"; rm -rf "$t"' EXIT
     git init -q --bare "$t" && git_as "$U" -C "$t" fetch -q "$BASE/$APP.git" main:refs/heads/main || die "cannot read main"
-    git fetch -q "$t" +refs/heads/main:refs/wf/main || die "cannot bring main into the checkout"
+    ok=; for _ in 1 2 3; do git fetch -q "$t" +refs/heads/main:refs/wf/main 2>/dev/null && { ok=1; break; }; sleep 1; done   # parallel syncs share the repository's refs
+    [ -n "$ok" ] || die "cannot bring main into the checkout"
     if git merge-base --is-ancestor refs/wf/main HEAD; then echo "up to date with main"
     elif git rebase -q refs/wf/main >/dev/null 2>&1; then echo "rebased onto main"
     else files=$(git diff --name-only --diff-filter=U | tr '\n' ' '); git rebase --abort >/dev/null 2>&1
@@ -85,6 +86,14 @@ case $role/$verb in
     if [ "${code:0:1}" = 2 ]; then echo updated
     elif grep -qi 'up to date\|already' "$BODY" 2>/dev/null; then echo current
     else die "update of PR #$1 answered $code: $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; fi;;
+  dev/merge-now)   # as bot-merge: merge now if the forge allows it (CI green, approvals in); 405 means not yet. A scheduled merge can be lost when the head changes
+    num "${1:-}"; code=$(api_raw bot-merge POST "/repos/$APP/pulls/$1/merge" '{"Do":"squash","delete_branch_after_merge":true}')
+    echo "merge of PR #$1: HTTP $code $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-120)"; [ "${code:0:1}" = 2 ];;
+  dev/pr-behind)   # current | behind | behind-approved, for a PR on the forge (only an unapproved PR may be updated: a new head dismisses approvals)
+    num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1") || exit 1
+    [ "$(jq -r .state <<<"$pr")" = open ] || { echo current; exit 0; }
+    [ "$(jq -r .merge_base <<<"$pr")" = "$(api "$U" GET "/repos/$APP/branches/main" | jq -r .commit.id)" ] && { echo current; exit 0; }
+    if api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -e 'any(.[]; .state == "APPROVED" and (.dismissed | not) and (.stale | not))' >/dev/null; then echo behind-approved; else echo behind; fi;;
   dev/pr-open)
     clone >/dev/null || exit 2; b=$(branch) || exit 2; [ -n "${1:-}" ] || die "give a title"; num "${2:-}"; extra=
     [ -z "${3:-}" ] || { f=$(file "$3") || exit 2; extra=$(cat "$f"); }

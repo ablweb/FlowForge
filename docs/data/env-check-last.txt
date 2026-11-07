@@ -31,7 +31,7 @@ S10   PASS  class B (src): CODEOWNERS requests bot-review                       
 S11   PASS  CI green                                                                 success
 S12   PASS  class B blocked until reviewed (merge by bot-merge refused)              There are official review requests 
 P5    INFO  merge_when_checks_succeed scheduled by bot-merge still honours the pendi YES, PR still open after CI green + 8 s
-P5b   INFO  after the approval the scheduled merge fires by itself                   NO (needed an explicit merge call)
+P5b   INFO  after the approval the scheduled merge fires by itself                   YES
 S13   PASS  class B merges after bot-review approves                                 bot-review:APPROVED
 S14   PASS  class C (CI file): CODEOWNERS still requests operator (mail), merge no l operator:REQUEST_REVIEW
 S15   PASS  class C: bot-merge cannot merge it (review request pending, CI green)    There are official review requests 
@@ -50,7 +50,7 @@ T9    PASS  forge dev push refuses a branch that changes a class C file, and nam
 T10   PASS  forge pr-show lists the risk class of the changed files                  files: A: tests/test_text.py B: src/wordtools/text.py 
 T11   PASS  forge refuses a comment file outside the clone: token file, symlink to i 3 refused, no comment posted
 T12   PASS  forge refuses to run push outside a managed clone (/tmp, the repo's own  2 refused
-T13   PASS  forge dev ci-wait returns the CI state of the PR head                    ci: success at ff8d1cb
+T13   PASS  forge dev ci-wait returns the CI state of the PR head                    ci: success at 61a96b6
 T14   PASS  forge dev ci-log shows the runner log of the PR head                     80 lines
 T15   PASS  forge dev pr-open writes the closing keyword for the given task          Closes operator/envcheck-tasks#1
 S18   PASS  CI reports failure for a failing test                                    failure
@@ -70,10 +70,10 @@ P6    INFO  webhook events delivered, discord type (/app)                       
 P6b   INFO  webhook events delivered, forgejo type for action_run_* (/ci hook)       action_run_failure×2 action_run_success×10 
 F1    PASS  class C stays unmergeable after request removed + comment review + forge Changed protected files 
 G1    INFO  class B, raw token: the PR author (Write) can remove the CODEOWNERS revi merged
-G2    INFO  class B, raw token: a COMMENT-only review clears the review request and  merged
-G3    INFO  class B, raw token: a Write token can post the required CI status itself merged; creators now: success by bot-dev, failure by runner, pending by runner, pending by runner
+G2    INFO  a COMMENT-only review does not unblock the merge                         405 Not all required status checks successful 
+G3    INFO  class B, raw token: a Write token can post the required CI status itself merged; creators now: failure by runner, success by bot-dev, pending by runner, pending by runner
 G4    INFO  operator direct push to main (enable_push=false, apply_to_admins=false)  no: To http://localhost:3100/operator/envcheck-app.git ! [reject
 P7b   INFO  failed run of a workflow WITHOUT enable-email-notifications: mail sent?  0 mail(s) for nomail
 P2    INFO  .github/workflows read by Forgejo: alone -> success; with .forgejo/workf fjprobe / probe (push)
 
-0 checks failed, 75 rows total, 206s
+0 checks failed, 75 rows total, 604s

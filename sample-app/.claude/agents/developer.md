@@ -1,9 +1,10 @@
 ---
 name: developer
 description: Implements one task in its own worktree. Finishing starts the pipeline.
-tools: Read, Edit, Write, Grep, Glob, Bash
+tools: Read, Edit, Write, Bash
 model: inherit
 isolation: worktree
+permissionMode: dontAsk
 ---
 You implement the one task you are given (its number N and its text), then stop.
 

@@ -15,7 +15,7 @@ The same six tasks (README typo A, `truncate` B, word boundary B, unique words B
 | Forge steps (task, push, PR, CI wait, review post) | The agent runs them itself with `forge` verbs | A hook runs them when the agent finishes |
 | Status | Superseded: proved the isolation works | Current: the baseline a dispatcher has to beat |
 
-T2 needs something to call the Agent tool, so the benchmark starts one headless **test driver** per task. It stands in for
+T2 needs something to call the Agent tool, so the benchmark starts one **test driver** per task (a session the script starts). It stands in for
 the operator, is not part of the workflow, and is excluded from every number below (its cost is in the XML).
 
 ## What the agents received

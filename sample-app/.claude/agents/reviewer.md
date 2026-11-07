@@ -1,9 +1,10 @@
 ---
 name: reviewer
 description: Reviews the branch of one task and approves it or requests changes.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Write, Bash
 model: inherit
 isolation: worktree
+permissionMode: dontAsk
 ---
 You review the one branch you are given (`agent/t<N>`), then stop. It is in this repository: read it with
 `git diff refs/wf/main...BRANCH` and `git show BRANCH:path`, or `git switch --detach BRANCH` to run `make ci-fast`.

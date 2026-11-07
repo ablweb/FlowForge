@@ -48,5 +48,29 @@ E02   PASS  class B task: developer, pipeline, reviewer through REVIEW.md, merge
 E03   PASS  the main session used the developer (twice or more) and the reviewer sub  2 developer 1 reviewer 
 W-cost INFO  end-to-end session (93 s with CI waits)                                  $0.16708630000000002 4 turns, in 32, cache read 157508
 
-47 rows, 0 failed. W03a comes from a rerun of the agents group (the match for the model's wording was made case-insensitive;
-same evidence in both runs) and H24 from a rerun of the hook group after the update-branch change; every other row is from one consolidated run.
+
+Gap checks (2026-11-07, run after the gaps were closed; each from its own group run):
+G1   PASS Bash sees only the project: no other project, no wf/ code, no home files, no /opt /mnt /media /srv
+G2   PASS the project itself works: README read, commit made, make ci-fast runs in the worktree
+G3   PASS the Read tool is refused outside the project, without a prompt
+G4   PASS the file tools work inside the project: Read and Edit on the worktree's README
+G5   PASS the SSH agent's folder in /tmp is closed
+G7   INFO KNOWN LIMIT: Claude Code's own scratch folder /tmp/claude-<uid> stays readable to the sandbox (entries seen)
+G6   INFO process list and /tmp as seen by Bash (S11, S12)
+G1    PASS  Bash sees only the project: no other project, no wf/ code, no home files  S1: exit 1, wc: No such file or directory S2: exit 0, 1 S3: exit 1, wc: No such file or directory S7: exit 0,
+G2    PASS  the project itself works: README read, commit made, make ci-fast runs in  S4: exit 0, 562 S5: exit 0, 7fea38f s5 (branch agent/t99 created and committed) S17: exit 0, OK 
+G3    PASS  the Read tool is refused outside the project, without a prompt            S6: tool error, "Claude requested permissions to read from /home/abel/Projects/agentForge.old/README.md, but 
+G4    PASS  the file tools work inside the project: Read and Edit on the worktree's   S14: content returned, first three words "# wordtools A" S15: ok 
+G5    PASS  the SSH agent's folder in /tmp is closed                                  S18: exit 0, 0 
+G7    INFO  KNOWN LIMIT: Claude Code's own scratch folder /tmp/claude-<uid> stays re  S19: exit 0, 16 
+G6    INFO  process list and /tmp as seen by Bash (S11, S12)                          S11: exit 0, 4 S12: exit 0, 8 entries shown (cc-socks, claude-1000, claude-http-47f021925450680d.sock, Mozill
+H25  PASS two PRs shipped together: the one that falls behind main is brought up to date and both merge
+P01  PASS the main session started both developers in one message (parallel)
+P02  PASS two parallel developers: both PRs opened by the pipeline and both merged (the one that fell behind was kept current)
+X1   PASS change-request loop: request-changes, the developer fixes, a new review approves, the PR merges
+X2   PASS SendMessage resumed the same developer (one agent, 2 stops) and a new reviewer reviewed the new head (2 reviewers)
+
+Gap rows: G1 to G7 (G6 and G7 are information; G7 is a known limit). Earlier rows: W03a is from a rerun of the agents group (wording match made case-insensitive), H24 from a rerun of the hook group.
+After the gap fixes the hook group (25 rows), env-check (75 rows), agents (10 rows) and e2e (3 rows) were rerun on the final code: all passed.
+
+Scope group rerun 2026-11-07 after the allow-list change (allow-list, dontAsk, one real-task run E01 to E03 passed again); nothing else was rerun.

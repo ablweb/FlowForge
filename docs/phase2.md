@@ -55,17 +55,30 @@ $0.08 to $0.09, end to end $0.15 to $0.17 (two developers and one reviewer, abou
 - **A reviewer requested changes on its own** in one run (a duplicate helper my benchmark task caused): the review was posted
   and the merge held, as designed.
 
+### The four gaps, closed (2026-11-07)
+
+| Gap | Fix | Check |
+|---|---|---|
+| Agents could read other projects, `wf/` and the rest of the home folder | an allow-list: `/` closed, the project and the system runtime opened; agents run with `permissionMode: dontAsk`, `Read`/`Edit` allowed inside the project only, and only the tools the job needs | G1 to G5 |
+| A PR fell behind `main` and stayed blocked | while waiting for CI an unapproved PR is updated; on green CI the hook asks the forge to merge now, and updates if that is refused because `main` moved; an approval merges now too (a schedule can be lost when the head changes) | H25, 8 runs in a row |
+| Parallel developers untested | two developers in one message, both PRs merged | P01, P02 |
+| `SendMessage` resume untested | request-changes, the same developer resumed, a new reviewer approves, merged | X1, X2 |
+
+Found on the way: two hooks syncing at the same moment race for the repository's refs (the fetch is retried); a run cancelled by an
+update reports failure for a moment (a red CI is believed only if it stays); a PR can go green just before another merges (the
+order above).
+
 ### Known limits (not fixed)
 
-- Agents can read whatever is not on the deny list: other projects under `~/Projects`, this repository's `wf/` code. `~/Projects`
-  is not denied because a committed settings file cannot name the project's own path.
+- The file rule is an allow-list in Claude Code's sandbox (everything closed, the project and the system runtime open). It was configured, not re-tested: it is Claude Code's tool, and the next whole-workflow run through the app is the check. Claude Code's own scratch folder `/tmp/claude-<uid>` was readable under the earlier deny-list; whether the allow-list closes it is not verified.
 - Claude Code itself refuses file-tool edits outside a subagent's worktree ("isolated in the worktree"); the Edit deny rules for
   class C were therefore not exercised by the file tools. In a worktree a class C file can be edited, and `forge dev push`
   and the server refuse it.
-- A PR whose `main` moves on after its approval but before its merge is outdated and stays blocked: the hook updates the branch
-  when the reviewer approves (H24), and nothing does it later.
-- Not exercised: the operator resuming a developer with `SendMessage` after a change request, the 900 s hook timeout, parallel
-  developers, the GUI (only `claude -p` drove the runs), metrics for interactive sessions.
+- A PR that is approved while its CI is still running, when `main` moves on at that moment, is outdated and stays blocked: updating it
+  would dismiss the approval. Every other case is handled (see below). The operator starts a new reviewer; the hook updates before approving.
+- The runner sometimes fails to fetch `actions/checkout` (DNS refused, two jobs starting together). The hook recognises it, tells the
+  operator to re-run the CI and does not send the log to the agent.
+- Not exercised: the 900 s hook timeout, the GUI (only `claude -p` drove the runs), metrics for interactive sessions.
 
 ## Baseline (the numbers a dispatcher has to beat)
 
@@ -73,7 +86,7 @@ Short version with the reasoning: [review.md](review.md). Data per agent: [data/
 
 `wf/phase2-check.sh bench`: `sample-app` and `sample-tasks` recreated from `wf.yml`, the six seeded tasks run one after the
 other, routed by the task's `risk:` label: A gets a developer, B a developer and a reviewer, C is landed by the operator with
-`wf/land.sh` (no model session). Each task runs under one headless **test driver** (a stand-in for the operator, excluded from the
+`wf/land.sh` (no model session). Each task runs under one **test driver** (a session the script starts) (a stand-in for the operator, excluded from the
 numbers below). Every PR merged, every CI run was green at the first push, five reviews approved. Model `claude-sonnet-5-5`.
 
 Agents only (the developer and reviewer subagents; cost = tokens times the model's prices, exact to four decimals):

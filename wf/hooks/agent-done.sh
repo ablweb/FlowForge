@@ -23,7 +23,7 @@ strike() { # MESSAGE: back to the agent (it continues); the third time the hook 
 done_() { rm -f "$strikes"; tell "$1"; }
 
 developer() {
-  local b n out pr s
+  local b n out pr s waited ups log
   b=$(git symbolic-ref --short HEAD 2>/dev/null) || tell "pipeline not started: detached HEAD"
   [ "$(git rev-list --count main..HEAD 2>/dev/null || echo 1)" != 0 ] || exit 0   # nothing committed, nothing to ship
   [[ $b =~ ^agent/t([0-9]+)$ ]] || strike "Commit on a branch named agent/t<N> for task N: git switch -c agent/t<N> keeps your commits. Then finish again."
@@ -41,11 +41,34 @@ $(tail -n 30 <<<"$out")"
     "$FORGE" dev task-status "$n" in-review >/dev/null 2>&1
   fi
   "$FORGE" dev automerge "$pr" >/dev/null 2>&1   # right after the push, while CI is still pending; an existing schedule is fine
-  s=$("$FORGE" dev ci-wait "$pr" 600 | sed -n 's/^ci: \([a-z]*\) .*/\1/p')
+  # wait for CI; a PR that has no approval yet and falls behind main (another PR merged) is brought up to date, up to 3 times
+  waited=0; ups=0
+  while :; do
+    s=$("$FORGE" dev ci-wait "$pr" 20 | sed -n 's/^ci: \([a-z]*\) .*/\1/p')
+    if [ "$("$FORGE" dev pr-behind "$pr")" = behind ] && [ "$ups" -lt 3 ]; then
+      "$FORGE" dev update-branch "$pr" >/dev/null 2>&1 && "$FORGE" dev automerge "$pr" >/dev/null 2>&1; ups=$((ups + 1)); continue
+    fi
+    case $s in
+      success)   # merge now; if the forge refuses because main moved in the meantime, update the PR and wait for the new run
+        "$FORGE" dev merge-now "$pr" >/dev/null 2>&1 && break
+        if [ "$("$FORGE" dev pr-behind "$pr")" = behind ] && [ "$ups" -lt 3 ]; then
+          "$FORGE" dev update-branch "$pr" >/dev/null 2>&1 && "$FORGE" dev automerge "$pr" >/dev/null 2>&1; ups=$((ups + 1)); continue
+        fi
+        break;;
+      failure|error)   # a run cancelled by a newer one (an update of the PR) reports failure for a moment: believe it only if it stays
+        sleep 15; s=$("$FORGE" dev ci-wait "$pr" 1 | sed -n 's/^ci: \([a-z]*\) .*/\1/p'); case $s in failure|error) break;; esac;;
+    esac
+    waited=$((waited + 20)); [ "$waited" -lt 600 ] || break
+  done
   case $s in
-    success) done_ "PR #$pr: CI green, merge scheduled (it waits for the review when the PR needs one)";;
-    failure|error) strike "CI is red on PR #$pr. Log:
-$("$FORGE" dev ci-log "$pr" 2>&1 | tail -n 40)
+    success) "$FORGE" dev merge-now "$pr" >/dev/null 2>&1   # a class A PR merges now; one that needs a review answers 405 and waits
+      done_ "PR #$pr: CI green, merge scheduled (it waits for the review when the PR needs one)";;
+    failure|error)
+      log=$("$FORGE" dev ci-log "$pr" 2>&1 | tail -n 40)
+      # a job that could not even fetch its actions is a network problem of the environment: tell the operator, do not send the agent after it
+      grep -qiE 'could not resolve host|dns server refused|could not fetch remote' <<<"$log" && tell "PR #$pr: CI failed on the network (the runner could not fetch its actions), not on the code: re-run the CI"
+      strike "CI is red on PR #$pr. Log:
+$log
 Fix it, commit and finish again.";;
     *) tell "PR #$pr: CI had not finished in time ($s)";;
   esac
@@ -68,6 +91,7 @@ reviewer() {
     fi
   fi
   out=$("$FORGE" review "$v" "$pr" "$sha" "$f" 2>&1) || strike "Review not posted: $out"
+  [ "$v" != approve ] || "$FORGE" dev merge-now "$pr" >/dev/null 2>&1 || "$FORGE" dev automerge "$pr" >/dev/null 2>&1   # merge now if CI is done, else keep the schedule
   done_ "PR #$pr: $out"
 }
 

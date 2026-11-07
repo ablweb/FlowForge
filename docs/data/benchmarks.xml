@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <benchmark-data generated="2026-11-07" model="claude-sonnet-5-5" app-repo="operator/sample-app" tasks-repo="operator/sample-tasks">
-  <about>Two runs of the same six seeded tasks on the same sample project and the same model. In both, the operator is the desktop Claude Code session (this session): it ran the script (T1) or the benchmark (T2). The operator itself is not measured. What is compared is the agents: the developer and reviewer sessions of T1 and the developer and reviewer subagents of T2. T2 also needed a headless test driver per task to call the Agent tool; its numbers are recorded separately and excluded from the comparison. Terms: docs/GLOSSARY.md.</about>
+  <about>Two runs of the same six seeded tasks on the same sample project and the same model. In both, the operator is the desktop Claude Code session (this session): it ran the script (T1) or the benchmark (T2). The operator itself is not measured. What is compared is the agents: the developer and reviewer sessions of T1 and the developer and reviewer subagents of T2. T2 also needed a test driver per task to call the Agent tool; its numbers are recorded separately and excluded from the comparison. Terms: docs/GLOSSARY.md.</about>
   <pricing model="claude-sonnet-5-5" per="1,000,000 tokens" currency="USD" method="fitted on the ten T1 sessions with reported cost (max error 0.09 %) and then exact (4 decimals) on the five T2 task totals; every session used this one model">
     <price type="input" note="assumed; at most 36 input tokens per session, no effect at 4 decimals">2.00</price>
     <price type="output" note="">10.00</price>
@@ -151,7 +151,7 @@
     <note>The first write-up's headline ($0.553, 17 touches) included the directed probe task 99 ($0.0438, 1 touch); the six seeded tasks are totalled above.</note>
   </test>
   <test id="T2" name="Native baseline" status="current" source="run results and the test driver and subagent transcripts; run 2026-11-06">
-    <operator>this session, running the benchmark; per task one headless test driver (a stand-in main session) receives one prompt, starts the subagents with the Agent tool, and a hook runs the pipeline when each subagent finishes. A touch is that one prompt (task 5: the land.sh run).</operator>
+    <operator>this session, running the benchmark; per task one test driver (a stand-in main session) receives one prompt, starts the subagents with the Agent tool, and a hook runs the pipeline when each subagent finishes. A touch is that one prompt (task 5: the land.sh run).</operator>
     <agent-input>
       <developer>
         <prompt chars="582 (task 2)">Task #&lt;N&gt;: &lt;issue title&gt;. &lt;issue body: Context, Acceptance, Out of scope&gt;</prompt>
@@ -169,7 +169,7 @@
         <tools>Read, Grep, Glob, Bash, Write (agent file)</tools>
         <forge-access>none: it writes REVIEW.md and a hook posts the review</forge-access>
       </reviewer>
-      <session-flags>subagents of a headless test driver: claude -p --model sonnet --setting-sources project --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config --max-budget-usd; agent settings from the agent files and .claude/settings.json (sandbox, hook)</session-flags>
+      <session-flags>subagents of a test driver session started by the check script: claude -p --model sonnet --setting-sources project --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config --max-budget-usd; agent settings from the agent files and .claude/settings.json (sandbox, hook)</session-flags>
     </agent-input>
     <task id="1" title="Fix the typo in the README" risk="A" seeded="true">
       <session role="developer" id="ad3e513c" requests="4" wall-s="22" cost-usd="0.0268" first-request-tokens="7521" resumed="false">

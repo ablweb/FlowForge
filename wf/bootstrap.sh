@@ -35,9 +35,9 @@ seed_content() { # OWNER NAME PROFILE: first commit on main from the profile's c
   [ "$(api wf-admin GET "/repos/$owner/$name" | jq -r .empty)" = true ] || return 0
   dir=$WF_ROOT/$(jqc ".repos[\"$prof\"].content")
   tmp=$(mktemp -d)
-  cp -a "$dir/." "$tmp/"
-  [ "$prof" != sample-app ] || cfg codeowners >"$tmp/CODEOWNERS"
-  git -C "$tmp" init -q -b main
+  if [ "$(jqc ".repos[\"$prof\"].mount // empty")" ]; then   # the project as the forge holds it: the template mounted on it
+    mounted_copy "$dir" "$tmp" "$owner/$name" "$owner/${SEED_TASKS:-$(jqc ".repos[\"$prof\"].mount.tasks")}" || { say "mount on $prof failed"; return 1; }
+  else cp -a "$dir/." "$tmp/" && git -C "$tmp" init -q -b main; fi
   git -C "$tmp" add -A
   git -C "$tmp" -c user.name=operator -c "user.email=operator@$EMAIL_DOMAIN" commit -q -m "chore: initial content of $prof"
   git_as wf-admin -C "$tmp" push -q "$BASE/$owner/$name.git" main

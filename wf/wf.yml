@@ -39,7 +39,7 @@ risk:
   C:
     description: CI, agent settings, ownership; human approval
     approver: operator
-    paths: [".forgejo/**", ".github/**", ".claude/**", "CLAUDE.md", "CODEOWNERS", "Makefile", "scripts/**"]
+    paths: [".forgejo/**", ".github/**", ".claude/**", "CLAUDE.md", "CODEOWNERS", "Makefile", "scripts/**", ".gitignore"]
 
 agents:
   # Agents have file tools only (no shell, no git). They read and write the paths of these classes and nothing else: an
@@ -54,6 +54,7 @@ repos:
     owner: operator
     private: true
     content: sample-app            # directory pushed as the first commit on main
+    mount: {tasks: sample-tasks}   # with the template mounted on it (wf/mount.sh), for this tasks repository
     collaborators: {bot-dev: write, bot-review: write, bot-merge: write}
     settings:
       has_issues: false            # tasks live in sample-tasks, not here

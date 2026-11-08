@@ -8,10 +8,11 @@
 #              packet: .claude/wf/review/t<N>.md, the forge's diff and the worktree that holds the branch.
 #   reviewer   posts the verdict of its last message on the PR of task N, bound to the head of the packet; an approval first
 #              brings a PR that fell behind main up to date (a new head would dismiss the approval, so the order matters).
-# The server merges after approval and green CI. The hook's own state (strikes, packet heads) is in .wf/run, out of reach.
+# The server merges after approval and green CI. The hook's own state (strikes, packet heads) is in the per-user state folder
+# (lib.sh), outside the project and out of the agents' reach.
 set -uo pipefail
-HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")"); FORGE=$HERE/../forge; WF_ROOT=$(cd "$HERE/../.." && pwd)
-ST=$WF_ROOT/.wf/run/hook; MAX=5
+HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")"); FORGE=$HERE/forge
+. "$HERE/lib.sh"; ST=$STATE/hook; MAX=5
 in=$(cat); field() { jq -r --arg k "$1" '.[$k] // ""' <<<"$in"; }
 type=$(field agent_type); cwd=$(field cwd); id=$(field agent_id); tr=$(field agent_transcript_path); last=$(field last_assistant_message)
 tell() { jq -nc --arg m "$1" '{systemMessage: $m}'; exit 0; }   # to the operator; the agent may stop
@@ -22,8 +23,8 @@ n=$(jq -rs 'map(select(.type == "user"))[0].message.content | if type == "string
 [ -n "$n" ] || tell "pipeline not started: the $type's prompt names no task ('Task #N')"
 top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tell "pipeline not started: $cwd is not a git checkout"
 export FORGE_WORK=${top%%/.claude/worktrees/*}
-mkdir -p "$ST" && chmod 700 "$WF_ROOT/.wf" "$ST"
-key=${FORGE_APP:-operator/sample-app}; key=${key//\//_}-t$n; strikes=$ST/strikes-$id; packet=$FORGE_WORK/.claude/wf/review/t$n.md
+mkdir -p "$ST"
+key=${FORGE_APP:-$(wfcfg .app)}; key=${key//\//_}-t$n; strikes=$ST/strikes-$id; packet=$FORGE_WORK/.claude/wf/review/t$n.md
 strike() { # MESSAGE: back to the agent (it continues); after MAX rounds the hook gives up
   local k=$(( $(cat "$strikes" 2>/dev/null || echo 0) + 1 )); echo "$k" >"$strikes"
   [ "$k" -le "$MAX" ] || { rm -f "$strikes"; tell "pipeline stopped after $MAX rounds with the $type of task $n: $1"; }
@@ -39,7 +40,7 @@ reapply() { # main moved and the branch conflicts with it: put the change on mai
 Resolve the markers, keeping both intents, and finish again."
 }
 
-pack() { # PR: the review packet the reviewer reads; the head its verdict binds to stays in .wf/run
+pack() { # PR: the review packet the reviewer reads; the head its verdict binds to stays in the state folder
   local head d; head=$(head_of "$1"); d=$("$FORGE" review pr-diff "$1") || return 1
   mkdir -p "${packet%/*}" && echo "$head" >"$ST/$key.head"
   printf '# Review of task #%s\n\nPR #%s at %s, branch agent/t%s. The branch files are in %s/\n\n~~~~~diff\n%s\n~~~~~\n' \
@@ -52,7 +53,7 @@ developer() {
   cd "$top" || exit 0
   cur=$(git symbolic-ref --short HEAD 2>/dev/null) || tell "pipeline not started: detached HEAD in $top"
   if [ -n "$(changed)" ]; then
-    bad=$(changed | python3 "$WF_ROOT/wf/cfg.py" outside | tr '\n' ' ')
+    bad=$(changed | python3 "$HERE/paths.py" outside | tr '\n' ' ')
     [ -z "$bad" ] || tell "pipeline not started: the developer of task $n changed files outside its zone: $bad"
     bad=$(changed | while IFS= read -r f; do [ -f "$f" ] && grep -qE '^(<<<<<<<|>>>>>>>)( |$)' "$f" && printf '%s ' "$f"; done)
     [ -z "$bad" ] || strike "Conflict markers are left in: $bad. Resolve them and finish again."
@@ -62,7 +63,7 @@ developer() {
     fi
     subj=$(printf '%s\n' "$last" | sed -e 's/^[[:space:]>*#`-]*//' -e 's/[[:space:]`*]*$//' | grep -m1 . | cut -c1-72)
     git add -A && git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=bot-dev \
-      -c "user.email=bot-dev@$(python3 "$WF_ROOT/wf/cfg.py" get forgejo.email_domain)" commit -q -m "${subj:-task $n}" ||
+      -c "user.email=bot-dev@$EMAIL_DOMAIN" commit -q -m "${subj:-task $n}" ||
       tell "pipeline stopped: commit failed in $top"
   elif [ "$cur" != "$b" ]; then exit 0   # nothing changed, nothing to ship
   fi

@@ -115,7 +115,7 @@ static_checks() {
   got=$(api wf-admin GET "$(R sample-tasks)/issues?state=all&type=issues&limit=50" | jq -r '[.[] | select(.milestone.title == "bench-1" and ([.labels[].name] | any(startswith("risk:"))))] | length')
   expect E11 "6 benchmark tasks seeded with milestone and risk label" "$got" 6
 
-  mkdir -p "$W/ci" && cp -a "$WF_ROOT/sample-app/." "$W/ci/"
+  mkdir -p "$W/ci" && mounted_copy "$WF_ROOT/sample-app" "$W/ci" operator/sample-app operator/sample-tasks && chmod -R a+rX "$W/ci"   # as the forge holds it (mount runs under umask 077)
   s=$(podman run --rm -v "$W/ci:/work:Z" "$JOB_IMAGE" make ci 2>&1); [ $? -eq 0 ] && pass E12 "make ci passes locally in $JOB_IMAGE" "$(grep -o 'TOTAL.*' <<<"$s" | oneline)" || fail E12 "make ci passes locally in $JOB_IMAGE" "$(tail -3 <<<"$s" | oneline)"
 
   s=$(podman run --rm -v "$W/ci:/work:Z" -w /work "$RUNNER_IMAGE" forgejo-runner validate --directory . 2>&1); [ $? -eq 0 ] && pass E13 "forgejo-runner validate accepts the workflow" "$(oneline <<<"$s")" || fail E13 "forgejo-runner validate accepts the workflow" "$(oneline <<<"$s")"
@@ -142,7 +142,7 @@ cleanup_scratch() {
 setup_scratch() {
   cleanup_scratch
   curl -fsS -X DELETE "$MAILPIT/api/v1/messages" >/dev/null
-  provision_repo "$APP" sample-app && provision_repo "$TASKS" sample-tasks || { fail S01 "scratch repos provisioned from wf.yml" "provision failed"; return 1; }
+  SEED_TASKS=$TASKS provision_repo "$APP" sample-app && provision_repo "$TASKS" sample-tasks || { fail S01 "scratch repos provisioned from wf.yml" "provision failed"; return 1; }
   api operator POST "$(R $TASKS)/issues" '{"title":"env-check probe task"}' >/dev/null
   git_as bot-dev clone -q "$BASE/$OWNER/$APP.git" "$W/app" && git -C "$W/app" config user.name bot-dev && git -C "$W/app" config user.email "bot-dev@$EMAIL_DOMAIN"
   pass S01 "scratch repos provisioned from wf.yml (same code path as bootstrap)" "$APP, $TASKS"
@@ -198,49 +198,49 @@ scenario_class_c() { # CI/ownership file: protected files, so only operator's fo
   m=$(merge_as operator "$n" '{"force_merge":true}'); expect S17 "class C merges only by operator's force-merge" "${m%% *}" 200
 }
 
-# The agent's only forge access: wf/forge. Class B end to end through it, then the verbs it must not have.
+# The pipeline's forge access: .claude/hooks/forge. Class B end to end through it, then the verbs it must not have.
 scenario_forge_tool() {
   local n sha out rc v c0 f
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS FORGE_WORK=$W
   printf 'probe t1\n' >"$W/body.md"
   branch feat/t1 && change B t1 && git -C "$W/app" add -A && git -C "$W/app" commit -q -m "feat: probe t1" \
-    && out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev push 2>&1) && branch_exists feat/t1 \
+    && out=$(cd "$W/app" && "$W/app/.claude/hooks/forge" dev push 2>&1) && branch_exists feat/t1 \
     && pass T1 "forge dev push puts the current branch on the forge" "feat/t1" || { fail T1 "forge dev push puts the current branch on the forge" "$(oneline <<<"${out:-}")"; return; }
   git -C "$W/app" checkout -q -B main origin/main
-  (cd "$W/app" && "$WF_ROOT/wf/forge" dev push >/dev/null 2>&1) && fail T2 "forge dev push refuses main" "pushed" || pass T2 "forge dev push refuses main"
+  (cd "$W/app" && "$W/app/.claude/hooks/forge" dev push >/dev/null 2>&1) && fail T2 "forge dev push refuses main" "pushed" || pass T2 "forge dev push refuses main"
   git -C "$W/app" checkout -q feat/t1
-  out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev pr-open "feat: probe t1" 1 2>&1); n=$(sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$out")
+  out=$(cd "$W/app" && "$W/app/.claude/hooks/forge" dev pr-open "feat: probe t1" 1 2>&1); n=$(sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$out")
   [ -n "$n" ] && [ "$(pr_field "$n" .user.login)" = bot-dev ] && pass T3 "forge dev pr-open opens the PR as bot-dev" "#$n" || { fail T3 "forge dev pr-open opens the PR as bot-dev" "$(oneline <<<"$out")"; return; }
   sha=$(head_sha "$n"); wait_ci "$APP" "$sha" >/dev/null
-  out=$("$WF_ROOT/wf/forge" review approve "$n" 0123456789012345678901234567890123456789 2>&1) && fail T4 "forge review approve refuses a SHA that is not the head" "approved" || pass T4 "forge review approve refuses a SHA that is not the head" "$(oneline <<<"$out" | cut -c1-70)"
-  printf 'please rename it\n' >"$W/app/rc.md"; (cd "$W/app" && "$WF_ROOT/wf/forge" review request-changes "$n" "$sha" rc.md >/dev/null 2>&1)
+  out=$("$W/app/.claude/hooks/forge" review approve "$n" 0123456789012345678901234567890123456789 2>&1) && fail T4 "forge review approve refuses a SHA that is not the head" "approved" || pass T4 "forge review approve refuses a SHA that is not the head" "$(oneline <<<"$out" | cut -c1-70)"
+  printf 'please rename it\n' >"$W/app/rc.md"; (cd "$W/app" && "$W/app/.claude/hooks/forge" review request-changes "$n" "$sha" rc.md >/dev/null 2>&1)
   m=$(merge_as bot-merge "$n"); [ "${m%% *}" = 405 ] && pass T5 "request-changes blocks the merge" "$(cut -d' ' -f2- <<<"$m")" || fail T5 "request-changes blocks the merge" "$m"
-  "$WF_ROOT/wf/forge" review approve "$n" "$sha" >/dev/null 2>&1; m=$(merge_as bot-merge "$n")
+  "$W/app/.claude/hooks/forge" review approve "$n" "$sha" >/dev/null 2>&1; m=$(merge_as bot-merge "$n")
   out=$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r --arg s "$sha" '[.[] | select(.user.login == "bot-review")] | last | "\(.state) \(.commit_id == $s)"')
   [ "${m%% *}" = 200 ] && [ "$out" = "APPROVED true" ] \
     && pass T6 "approve after the fix merges, and the review is bound to the head SHA" "$(reviews "$n")" || fail T6 "approve after the fix merges, and the review is bound to the head SHA" "$m"
   printf 'x\n' >"$W/x.md"; rc=0
   for v in "dev merge 1" "dev status 1" "dev request-review 1 bot-review" "dev approve 1 $sha" "review merge 1" "review comment 1 $sha $W/x.md" "review status 1" "review push" "admin pr-show 1"; do
-    "$WF_ROOT/wf/forge" $v >/dev/null 2>&1 && { rc=1; say "forge accepted: $v"; }
+    "$W/app/.claude/hooks/forge" $v >/dev/null 2>&1 && { rc=1; say "forge accepted: $v"; }
   done
   [ $rc = 0 ] && pass T7 "no verb for merge, commit status, review-request edit or comment-only review, and roles do not mix" "9 calls refused" || fail T7 "forge offers a verb it must not" "see stderr"
-  out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev task-status 1 in-review 2>&1) && pass T8 "forge dev task-status swaps the status label" "$(oneline <<<"$out")" || fail T8 "forge dev task-status swaps the status label" "$(oneline <<<"$out")"
+  out=$(cd "$W/app" && "$W/app/.claude/hooks/forge" dev task-status 1 in-review 2>&1) && pass T8 "forge dev task-status swaps the status label" "$(oneline <<<"$out")" || fail T8 "forge dev task-status swaps the status label" "$(oneline <<<"$out")"
   git -C "$W/app" checkout -q -B agent/t9 origin/main && change C t9 && git -C "$W/app" commit -q -am "ci: probe t9"
-  out=$(cd "$W/app" && "$WF_ROOT/wf/forge" dev push 2>&1) && rc=0 || rc=$?
+  out=$(cd "$W/app" && "$W/app/.claude/hooks/forge" dev push 2>&1) && rc=0 || rc=$?
   [ $rc != 0 ] && ! branch_exists agent/t9 && grep -q '.forgejo/workflows/ci.yml' <<<"$out" \
     && pass T9 "forge dev push refuses a branch that changes a class C file, and names the file" "$(oneline <<<"$out" | sed 's/.*agents; //' | cut -c1-80)" \
     || fail T9 "forge dev push refuses a branch that changes a class C file, and names the file" "rc=$rc $(oneline <<<"$out")"
-  out=$("$WF_ROOT/wf/forge" review pr-show "$n" 2>&1); grep -q '^files:.* B:' <<<"$out" && pass T10 "forge pr-show lists the risk class of the changed files" "$(grep '^files:' <<<"$out" | oneline)" || fail T10 "forge pr-show lists the risk class of the changed files" "$(oneline <<<"$out")"
+  out=$("$W/app/.claude/hooks/forge" review pr-show "$n" 2>&1); grep -q '^files:.* B:' <<<"$out" && pass T10 "forge pr-show lists the risk class of the changed files" "$(grep '^files:' <<<"$out" | oneline)" || fail T10 "forge pr-show lists the risk class of the changed files" "$(oneline <<<"$out")"
   # forge runs outside the agent's sandbox with the tokens, so it must not read or post anything outside a managed clone
-  ln -sf "$STATE/bot-dev.env" "$W/app/link.md"; c0=$(api lab-admin GET "$(R $TASKS)/issues/1/comments" | jq length); rc=0
-  for f in "$STATE/bot-dev.env" "$W/app/link.md" /etc/hostname; do (cd "$W/app" && "$WF_ROOT/wf/forge" dev task-comment 1 "$f" >/dev/null 2>&1) && rc=1; done
-  [ $rc = 0 ] && [ "$(api lab-admin GET "$(R $TASKS)/issues/1/comments" | jq length)" = "$c0" ] \
+  ln -sf "$STATE/bot-dev.env" "$W/app/link.md"; c0=$(api wf-admin GET "$(R $TASKS)/issues/1/comments" | jq length); rc=0
+  for f in "$STATE/bot-dev.env" "$W/app/link.md" /etc/hostname; do (cd "$W/app" && "$W/app/.claude/hooks/forge" dev task-comment 1 "$f" >/dev/null 2>&1) && rc=1; done
+  [ $rc = 0 ] && [ "$(api wf-admin GET "$(R $TASKS)/issues/1/comments" | jq length)" = "$c0" ] \
     && pass T11 "forge refuses a comment file outside the clone: token file, symlink to it, /etc file" "3 refused, no comment posted" || fail T11 "forge refuses a comment file outside the clone" "rc=$rc"
   rm -f "$W/app/link.md" "$W/app/rc.md"
-  rc=0; (cd /tmp && "$WF_ROOT/wf/forge" dev push >/dev/null 2>&1) && rc=1; (cd "$WF_ROOT/sample-app" && "$WF_ROOT/wf/forge" dev push >/dev/null 2>&1) && rc=1
+  rc=0; (cd /tmp && "$W/app/.claude/hooks/forge" dev push >/dev/null 2>&1) && rc=1; (cd "$WF_ROOT/sample-app" && "$W/app/.claude/hooks/forge" dev push >/dev/null 2>&1) && rc=1
   [ $rc = 0 ] && pass T12 "forge refuses to run push outside a managed clone (/tmp, the repo's own sample-app)" "2 refused" || fail T12 "forge refuses to run push outside a managed clone" "ran"
-  out=$("$WF_ROOT/wf/forge" dev ci-wait "$n" 60 2>&1); [ "$out" = "ci: success at ${sha:0:7}" ] && pass T13 "forge dev ci-wait returns the CI state of the PR head" "$out" || fail T13 "forge dev ci-wait returns the CI state of the PR head" "$(oneline <<<"$out")"
-  out=$("$WF_ROOT/wf/forge" dev ci-log "$n" 2>&1); grep -q 'Job succeeded' <<<"$out" && pass T14 "forge dev ci-log shows the runner log of the PR head" "$(wc -l <<<"$out") lines" || fail T14 "forge dev ci-log shows the runner log of the PR head" "$(tail -2 <<<"$out" | oneline)"
+  out=$("$W/app/.claude/hooks/forge" dev ci-wait "$n" 60 2>&1); [ "$out" = "ci: success at ${sha:0:7}" ] && pass T13 "forge dev ci-wait returns the CI state of the PR head" "$out" || fail T13 "forge dev ci-wait returns the CI state of the PR head" "$(oneline <<<"$out")"
+  out=$("$W/app/.claude/hooks/forge" dev ci-log "$n" 2>&1); grep -q 'Job succeeded' <<<"$out" && pass T14 "forge dev ci-log shows the runner log of the PR head" "$(wc -l <<<"$out") lines" || fail T14 "forge dev ci-log shows the runner log of the PR head" "$(tail -2 <<<"$out" | oneline)"
   [ "$(pr_field "$n" .body | head -1)" = "Closes $OWNER/$TASKS#1" ] && pass T15 "forge dev pr-open writes the closing keyword for the given task" "$(pr_field "$n" .body | head -1)" || fail T15 "forge dev pr-open writes the closing keyword for the given task" "$(pr_field "$n" .body | head -1)"
   unset FORGE_APP FORGE_TASKS FORGE_WORK
 }

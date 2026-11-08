@@ -1,7 +1,7 @@
 #!/bin/bash
-# forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (wf/hooks/agent-done.sh), never by an
+# forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (agent-done.sh next to it), never by an
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
-# review-request edit, no comment-only review. Tokens stay in .wf/run.
+# review-request edit, no comment-only review. Tokens stay in the state folder (lib.sh).
 #   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | merge-now N | pr-show N
 #                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-progress|in-review|blocked | task-comment N FILE
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE|-] | request-changes N SHA FILE|-
@@ -13,11 +13,11 @@
 # update-branch merges main into the branch of a PR on the forge that fell behind while it waited for its review. pr-open writes the closing keyword
 # for TASK itself. automerge (as bot-merge) schedules the squash merge for when the checks pass; call it right after a push,
 # a schedule made after CI finished never fires; the server still waits for approvals. approve and request-changes name the
-# head SHA that was reviewed and are refused when the PR has moved on. FORGE_APP and FORGE_TASKS override the repos.
+# head SHA that was reviewed and are refused when the PR has moved on. The repos come from wf.json; FORGE_APP and FORGE_TASKS override them.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-APP=${FORGE_APP:-operator/sample-app} TASKS=${FORGE_TASKS:-operator/sample-tasks} WORK=${FORGE_WORK:-$WF_ROOT/.wf/work}
+APP=${FORGE_APP:-$(wfcfg .app)} TASKS=${FORGE_TASKS:-$(wfcfg .tasks)} WORK=${FORGE_WORK:-$STATE/work}
 die() { say "forge: $*"; exit 2; }
 num() { [[ ${1:-} =~ ^[0-9]+$ ]] || die "not a number: ${1:-}"; }
 
@@ -42,7 +42,7 @@ ci_state() { api "$U" GET "/repos/$APP/commits/$1/status" | jq -r 'if (.statuses
 pr_show() { local pr sha; num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1") || exit 1; sha=$(jq -r .head.sha <<<"$pr")
   jq -r '"PR #\(.number) \(.state) merged=\(.merged) head=\(.head.sha)\n\(.title)"' <<<"$pr"
   api "$U" GET "/repos/$APP/commits/$sha/status" | jq -r '"ci: " + (if (.statuses | length) == 0 then "none" else .state end) + " [" + ([.statuses[] | "\(.context)=\(.status)"] | join(", ")) + "]"'
-  api "$U" GET "/repos/$APP/pulls/$1/files?limit=100" | jq -r '.[].filename' | python3 "$WF_ROOT/wf/cfg.py" classify |
+  api "$U" GET "/repos/$APP/pulls/$1/files?limit=100" | jq -r '.[].filename' | python3 "$WF_LIB/paths.py" classify |
     awk '{c[$1]=c[$1] " " $2} END {printf "files:"; for (k in c) printf " %s:%s", k, c[k]; print ""}'
   api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -r '"reviews: " + ([.[] | "\(.user.login):\(.state)@\(.commit_id[0:7])"] | join(" "))'; }
 ci_log() { local sha run j; num "${1:-}"; sha=$(head_of "$1") || exit 1
@@ -68,7 +68,7 @@ case $role/$verb in
     if [ -n "$force" ]; then   # lease on the value the forge has right now
       rb=$(git_as "$U" -C "$t" ls-remote "$BASE/$APP.git" "refs/heads/$b" | cut -f1); force=${rb:+--force-with-lease=refs/heads/$b:$rb}
     fi
-    c=$(git -C "$t" diff --no-renames --name-only "_main...$b" | python3 "$WF_ROOT/wf/cfg.py" classify | sed -n 's/^C //p')
+    c=$(git -C "$t" diff --no-renames --name-only "_main...$b" | python3 "$WF_LIB/paths.py" classify | sed -n 's/^C //p')
     [ -z "$c" ] || die "class C files are changed by the operator or the human, not by agents; remove from this branch: $(tr '\n' ' ' <<<"$c")"
     git_as "$U" -C "$t" push -q $force "$BASE/$APP.git" "refs/heads/$b:refs/heads/$b" && say "pushed $b";;
   dev/sync)   # the token only touches a clean bare repo; the checkout gets main through a local fetch

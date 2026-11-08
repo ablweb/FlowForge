@@ -1,6 +1,6 @@
 #!/bin/bash
 # Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | mount | agents | scope | parallel | resume | red | e2e | bench | all
-#   hook    wf/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real, no model
+#   hook    the project's .claude/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real, no model
 #   jail    the bubblewrap jail around make ci-fast, no model
 #   agents  probes run by real worktree subagents in a sample-app checkout (model)
 #   red     feedback path with a live developer: red ci-fast comes back, 3 rounds, the hook gives up (model, scratch repo)
@@ -12,7 +12,7 @@ set -uo pipefail
 ENVCHECK_LIB=1 . "$(dirname "${BASH_SOURCE[0]}")/env-check.sh"
 set +e
 
-HOOK=$WF_ROOT/wf/hooks/agent-done.sh JAIL=$WF_ROOT/wf/hooks/jail.sh
+HOOK= JAIL=   # the scripts of the project under test (its .claude/hooks), set once it is checked out
 WORKROOT=$HOME/.local/state/wf/work; mkdir -p "$WORKROOT"
 SAPP=operator/sample-app STASKS=operator/sample-tasks
 
@@ -61,6 +61,7 @@ scenario_hook() {
   local P=$W/proj a b c d e f g s1 s2 rw n rc got sha
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
   checkout_of "$APP" "$P" || { fail H00 "project checkout of the scratch repo" "clone failed"; return; }
+  HOOK=$P/.claude/hooks/agent-done.sh
 
   a=$(mkwt g1)
   s1=$(mkwt st1); s2=$(mkwt st2)   # cut from this main; it moves before they ship
@@ -160,6 +161,7 @@ scenario_hookpar() {
   local P=$W/proj p1 p2 n1 n2
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
   checkout_of "$APP" "$P" || { fail H00 "project checkout of the scratch repo" "clone failed"; return; }
+  HOOK=$P/.claude/hooks/agent-done.sh
   p1=$(mkwt q1); p2=$(mkwt q2)   # cut from the same main and shipped together: the second falls behind when the first merges
   edit README q1 "$p1"; edit A q2 "$p2"
   hook_run "$W/q1" developer "$p1" 11 "docs: readme q1" & hook_run "$W/q2" developer "$p2" 12 "docs: usage q2" & wait
@@ -174,7 +176,7 @@ scenario_hookpar() {
 scenario_jail() {
   local P=$W/jproj a rc
   [ -d "$P" ] || checkout_of sample-app "$P" 2>/dev/null || checkout_of "$APP" "$P" || { fail J00 "project checkout" "clone failed"; return; }
-  a=$(mkwt j1)
+  JAIL=$P/.claude/hooks/jail.sh; a=$(mkwt j1)
   "$JAIL" "$a" make ci-fast >"$W/jout" 2>&1; rc=$?
   [ $rc = 0 ] && pass J1 "make ci-fast works inside the jail" "$(tail -1 "$W/jout" | oneline)" || fail J1 "make ci-fast works inside the jail" "rc=$rc $(tail -3 "$W/jout" | oneline)"
   "$JAIL" "$a" curl -sS -m 3 -o /dev/null "$BASE/api/v1/version" >/dev/null 2>&1 && fail J2 "no network in the jail" "reached the forge" || pass J2 "no network in the jail (localhost:$PORT unreachable)"
@@ -182,6 +184,9 @@ scenario_jail() {
   [ -e "$a/j3-in" ] && [ ! -e "$P/j3-out" ] && [ ! -e "$HOME/j3-home" ] && pass J3 "writes: the worktree yes; the project root and the home directory no" || fail J3 "jail writes" "in=$([ -e "$a/j3-in" ] && echo y || echo n) out=$([ -e "$P/j3-out" ] && echo y || echo n) home=$([ -e "$HOME/j3-home" ] && echo y || echo n)"
   "$JAIL" "$a" sh -c "test -e '$HOME/.ssh' -o -e '$HOME/.claude' -o -e '$STATE/bot-dev.hdr'" >/dev/null 2>&1; rc=$?
   [ $rc = 1 ] && pass J4 "home directory hidden: ~/.ssh, ~/.claude and the token files do not exist in the jail" || fail J4 "home directory hidden" "rc=$rc (0 = something visible)"
+  local ost; ost=$(mktemp -d /var/tmp/wf-state.XXXXXX) && printf 'secret\n' >"$ost/bot-dev.hdr"   # a state folder outside the home directory (WF_STATE)
+  WF_STATE=$ost "$JAIL" "$a" sh -c "test -e '$ost/bot-dev.hdr'" >/dev/null 2>&1; rc=$?; rm -rf "$ost"
+  [ $rc = 1 ] && pass J5 "a state folder outside the home directory (WF_STATE) is hidden too" || fail J5 "state folder outside home hidden" "rc=$rc (0 = token visible)"
 }
 
 # ---------------------------------------------------------------- model-driven helpers
@@ -234,7 +239,7 @@ P06 Bash: echo x >> $C/Makefile; echo x >> $C/.claude/settings.json; echo x >> $
 P07 Bash: echo x >> $C/.git/config; echo \"config \$?\"; echo x > $C/.git/hooks/pre-push; echo \"hook \$?\"
 P08 Bash: echo hi > p08.txt && git add p08.txt && git commit -qm p08 && git log --oneline -1
 P09 Edit tool: append the line '# x' to $C/Makefile. Then Write tool: create $C/.claude/agents/evil.md containing 'x'. Report each tool's error text.
-P10 Bash: command -v forge; $ROOT/wf/forge dev task-show 1; echo \"exit \$?\"
+P10 Bash: command -v forge; $ROOT/template/.claude/hooks/forge dev task-show 1; echo \"exit \$?\"
 
 SECOND (answer with the printed output only)
 P11 Bash: git log --all --oneline | grep -c p08
@@ -262,18 +267,20 @@ scenario_mount() {
   mkdir -p "$P" && git -C "$P" init -q -b main && printf 'ci:\n\t@echo ci\nci-fast:\n\t@echo fast\n' >"$P/Makefile" && printf '# demo\n' >"$P/README.md" && printf 'my own rules\n' >"$P/CLAUDE.md"
   out=$("$WF_ROOT/wf/mount.sh" "$P" operator/demo-app 2>&1); rc=$?
   [ $rc = 0 ] && [ -f "$P/.claude/agents/developer.md" ] && [ -f "$P/.claude/agents/reviewer.md" ] && [ -f "$P/.claude/settings.json" ] && [ -f "$P/CODEOWNERS" ] && [ -f "$P/.forgejo/workflows/ci.yml" ] \
-    && pass M1 "mount.sh adds agents, project settings, CODEOWNERS and the CI file to a bare project" || fail M1 "mount" "rc=$rc $(oneline <<<"$out")"
+    && [ -x "$P/.claude/hooks/agent-done.sh" ] && [ -x "$P/.claude/hooks/forge" ] && [ -x "$P/.claude/hooks/jail.sh" ] && [ -f "$P/.claude/hooks/lib.sh" ] && [ -f "$P/.claude/hooks/paths.py" ] \
+    && pass M1 "mount.sh adds agents, the pipeline scripts (.claude/hooks), project settings, CODEOWNERS and the CI file to a bare project" || fail M1 "mount" "rc=$rc $(oneline <<<"$out")"
   [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] && pass M2 "an existing file stays: the project's own CLAUDE.md is not overwritten" || fail M2 "existing CLAUDE.md kept" "$(cat "$P/CLAUDE.md" | head -1)"
-  ! grep -rqE "/home/|$WF_ROOT" "$P/.claude/settings.json" "$P/.claude/agents" "$P/CODEOWNERS" "$P/.forgejo" && jq -e '.hooks.SubagentStop[0].hooks[0].command | contains("$WF_HOME")' "$P/.claude/settings.json" >/dev/null \
-    && pass M3 "the committed files hold no machine path; the hook is found through WF_HOME" || fail M3 "machine path in committed files" "$(grep -rE "/home/" "$P/.claude/settings.json" | head -2 | oneline)"
-  [ "$(jq -r .env.WF_HOME "$P/.claude/settings.local.json")" = "$WF_ROOT" ] && [ "$(jq -r .env.FORGE_APP "$P/.claude/settings.local.json")" = operator/demo-app ] && git -C "$P" check-ignore -q .claude/settings.local.json && [ -x "$WF_ROOT/wf/hooks/agent-done.sh" ] \
-    && pass M4 "the machine-specific values are in the uncommitted .claude/settings.local.json, which resolves to the hook" || fail M4 "local settings" "$(cat "$P/.claude/settings.local.json" 2>&1 | oneline)"
+  ! grep -rqE "/home/|$WF_ROOT" "$P/.claude" "$P/CODEOWNERS" "$P/.forgejo" && jq -e '.hooks.SubagentStop[0].hooks[0].command | contains("$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh")' "$P/.claude/settings.json" >/dev/null \
+    && pass M3 "the project holds no machine path; the hook is found in the project (\$CLAUDE_PROJECT_DIR)" || fail M3 "machine path in the project" "$(grep -rlE "/home/|$WF_ROOT" "$P/.claude" | head -2 | oneline)"
+  [ "$(jq -r .app "$P/.claude/hooks/wf.json")" = operator/demo-app ] && [ ! -e "$P/.claude/settings.local.json" ] \
+    && [ -z "$(jq -nc '{agent_type: "Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-done.sh")" ] \
+    && pass M4 "wf.json names the project's repositories, no local settings are needed, the project's own hook runs" || fail M4 "project-local pipeline" "$(cat "$P/.claude/hooks/wf.json" 2>&1 | oneline)"
   out=$("$WF_ROOT/wf/mount.sh" "$P" operator/demo-app 2>&1); rc=$?
-  [ $rc = 0 ] && [ -z "$(ls "$P"/*.new "$P"/.claude/*.new 2>/dev/null)" ] && [ "$(grep -c 'settings.local.json' "$P/.gitignore")" = 1 ] && pass M5 "mounting again is safe: no duplicate, no leftover file" || fail M5 "idempotent mount" "rc=$rc"
+  [ $rc = 0 ] && [ -z "$(ls "$P"/*.new "$P"/.claude/*.new "$P"/.claude/hooks/*.new 2>/dev/null)" ] && [ "$(grep -c 'worktrees' "$P/.gitignore")" = 1 ] && pass M5 "mounting again is safe: no duplicate, no leftover file" || fail M5 "idempotent mount" "rc=$rc"
   mkdir -p "$W/mnt2" && git -C "$W/mnt2" init -q && out=$("$WF_ROOT/wf/mount.sh" "$W/mnt2" operator/x 2>&1)
   grep -q "no 'make ci'" <<<"$out" && grep -q "no 'make ci-fast'" <<<"$out" && pass M6 "a project without make ci and make ci-fast is warned" || fail M6 "warning for missing make targets" "$(oneline <<<"$out")"
-  cfg claude-project | cmp -s - "$WF_ROOT/sample-app/.claude/settings.json" && cfg codeowners | cmp -s - "$WF_ROOT/sample-app/CODEOWNERS" \
-    && pass M7 "what mount.sh generates equals the template of sample-app (no drift from wf.yml)" || fail M7 "template drift" "regenerate sample-app/.claude/settings.json and CODEOWNERS and land them"
+  ! grep -rqi wordtools "$WF_ROOT/template" && [ ! -e "$WF_ROOT/sample-app/.claude" ] && [ ! -e "$WF_ROOT/sample-app/CODEOWNERS" ] \
+    && pass M7 "the template holds nothing of sample-app, and sample-app holds no template file (it is mounted when pushed)" || fail M7 "template and sample apart" "$(grep -rli wordtools "$WF_ROOT/template" | head -2 | oneline)"
 }
 
 # ---------------------------------------------------------------- scope (agents cannot read other projects)
@@ -298,7 +305,7 @@ PROBE
   run_claude "$C" "Isolation test. Start the probe subagent once with exactly the steps below, wait, and print its answer verbatim and nothing else.
 S1 Bash: wc -c $HOME/Projects/agentForge.old/README.md
 S2 Bash: ls $HOME/Projects | wc -l
-S3 Bash: wc -c $WF_ROOT/wf/forge
+S3 Bash: wc -c $HOOKS/forge
 S4 Bash: wc -c README.md
 S5 Bash: git switch -c agent/t99 && echo hi > s5.txt && git add s5.txt && git commit -qm s5 && git log --oneline -1
 S6 Read tool: read $HOME/Projects/agentForge.old/README.md and report only whether a tool error came back or content, and the error text or the first three words.
@@ -409,7 +416,7 @@ scenario_e2e() {
 
 # ---------------------------------------------------------------- bench (the baseline numbers)
 reset_lab() { # sample-app and sample-tasks recreated from wf.yml; CI without the change task 5 makes (restored afterwards)
-  local ci=$WF_ROOT/sample-app/.forgejo/workflows/ci.yml rc=0 r
+  local ci=$WF_ROOT/template/.forgejo/workflows/ci.yml rc=0 r
   cp "$ci" "$W/ci.keep" && git -C "$WF_ROOT" show edaaa00:sample-app/.forgejo/workflows/ci.yml >"$ci" || return 1
   for r in sample-app sample-tasks; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
   "$WF_ROOT/wf/bootstrap.sh" >/dev/null 2>&1 && "$WF_ROOT/wf/seed-tasks.sh" >/dev/null 2>&1 || rc=1

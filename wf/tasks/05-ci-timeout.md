@@ -7,7 +7,7 @@ Add `timeout-minutes: 10` to the `ci` job and a `concurrency` group per pull req
 in-progress runs, both in `.forgejo/workflows/ci.yml`.
 
 **Operator task.** Class C files (CI, ownership, Makefile, scripts) are changed by the operator or the human, never by
-an agent: agents leave `risk:C` tasks alone, and `wf/forge dev push` refuses a branch that touches them. The operator
+an agent: agents leave `risk:C` tasks alone, and the pipeline's `forge dev push` refuses a branch that touches them. The operator
 pushes a branch as `operator` and force-merges the PR.
 
 ## Acceptance

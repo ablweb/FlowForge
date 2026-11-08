@@ -5,7 +5,7 @@ tools: Read, Glob, Grep
 model: inherit
 permissionMode: dontAsk
 ---
-You review the PR of the one task you are given (Task #N), then stop. You have read-only file tools.
+You review the PR of the one task you are given (Task #N), then stop.
 Read `.claude/wf/review/t<N>.md`: the pipeline wrote the PR's diff there, as the forge has it, and names the worktree that
 holds the branch's files (read them by path when you need the surrounding code).
 

@@ -2,7 +2,7 @@
 """Read wf/wf.yml for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | codeowners | protected <class>... | classify [path...]
-       | outside [path...] | claude-project
+       | hooks-config OWNER/APP OWNER/TASKS | claude-project [PROJECT_DIR]
 """
 import json
 import os
@@ -14,28 +14,13 @@ import yaml
 
 HERE = pathlib.Path(__file__).resolve().parent
 CFG = yaml.safe_load((HERE / "wf.yml").read_text())
+TEMPLATE = HERE.parent / "template"
+HOOKS = TEMPLATE / ".claude" / "hooks"   # the template's pipeline scripts; paths.py classifies for both
+sys.path.insert(0, str(HOOKS))
+from paths import glob_to_regex  # noqa: E402
+import paths  # noqa: E402
 
-
-def glob_to_regex(glob):
-    """Forgejo CODEOWNERS lines are Go regexes, not globs."""
-    out, i = "", 0
-    while i < len(glob):
-        if glob.startswith("**/", i):
-            out += "(.*/)?"
-            i += 3
-        elif glob.startswith("**", i):
-            out += ".*"
-            i += 2
-        elif glob[i] == "*":
-            out += "[^/]*"
-            i += 1
-        elif glob[i] == "?":
-            out += "[^/]"
-            i += 1
-        else:
-            out += re.escape(glob[i])
-            i += 1
-    return "^" + out + "$"
+RISK = {cls: spec["paths"] for cls, spec in CFG["risk"].items()}
 
 
 def codeowners():
@@ -54,16 +39,11 @@ def protected(classes):
     return ";".join(p for c in classes for p in CFG["risk"][c]["paths"])
 
 
-def classify(paths):
-    """Highest risk class whose globs match each path ('-' when none): one 'CLASS path' line per path."""
-    rules = [(cls, re.compile(glob_to_regex(g))) for cls, spec in CFG["risk"].items() for g in spec["paths"]]
-    return [f"{max((c for c, rx in rules if rx.match(p)), default='-')} {p}" for p in paths]
-
-
-def outside(paths):
-    """The paths an agent may not change: the highest class that matches is not one of the agent classes."""
-    zone = set(CFG["agents"]["classes"])
-    return [line.split(" ", 1)[1] for line in classify(paths) if line.split(" ", 1)[0] not in zone]
+def hooks_config(app, tasks):
+    """wf.json for a project's .claude/hooks: what the pipeline needs, no secret and no machine path."""
+    f = CFG["forgejo"]
+    return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
+                       "app": app, "tasks": tasks, "risk": RISK, "agents": {"classes": CFG["agents"]["classes"]}}, indent=2)
 
 
 def class_c_paths():
@@ -102,31 +82,33 @@ REVIEW_DIR = ".claude/wf/review"
 
 
 def zone_rules():
-    """The agent zone as (allow, deny) permission rules: Read and Edit of the agent classes' globs only, in both roots.
-    A directory glob 'x/**' also allows reading 'x' itself (Glob and Grep check the directory they search). Class C paths that
-    an allowed glob also matches are denied by name, since deny wins over allow."""
+    """The agent zone as (allow, deny) permission rules. Outside the working directories Claude Code refuses what no rule allows
+    (dontAsk); inside them (the checkout, the worktrees) it allows reads by default, so infrastructure is denied by name: Read and
+    Edit of every class C path and of .git, in the checkout and in every worktree (where all of .claude/ is denied; in the checkout
+    only our entries of it, since the worktrees and the review packets live there). Deny wins over allow, in every mode."""
     globs = [g for c in CFG["agents"]["classes"] for g in CFG["risk"][c]["paths"]]
-    allowed = [re.compile(glob_to_regex(g)) for g in globs]
     allow = [f"{t}(/{r}{g})" for t in ("Read", "Edit") for r in ROOTS for g in globs]
     allow += [f"Read(/{r}{g[:-3]})" for r in ROOTS for g in globs if g.endswith("/**")]
     allow += [f"Read(/{REVIEW_DIR}/**)"]
-    overlap = [(p, d) for p, d in class_c_paths() if any(rx.match(f"{p}/x" if d else p) for rx in allowed)]
-    deny = [f"{t}(/{r}{p}/**)" if d else f"{t}(/{r}{p})" for t in ("Read", "Edit") for r in ROOTS for p, d in overlap]
+    infra = {"": class_c_entries() + [(".git", True)],
+             ROOTS[1]: class_c_paths() + [(".git", False)]}   # a worktree's .git is a file pointing to the shared repository
+    deny = [f"{t}(/{r}{p}/**)" if d else f"{t}(/{r}{p})" for t in ("Read", "Edit") for r, paths in infra.items() for p, d in paths]
     return allow, deny
 
 
-def claude_project():
-    """The mounted project settings (sample-app/.claude/settings.json). Agents work in a restricted zone: file tools only,
+def claude_project(project=None):
+    """The project settings that mount.sh writes into .claude/settings.json. Agents work in a restricted zone: file tools only,
     allowed on the agent classes' paths and nothing else (zone_rules); the sandbox restricts the operator's own shell; and the
     SubagentStop hook starts the pipeline when a subagent finishes. It holds no machine path."""
     a = CFG["agents"]
     entries = class_c_entries()
     allow, deny = zone_rules()
-    # only what exists in the template: for a missing path the sandbox would leave an empty placeholder in the checkout
-    mounts = [p for p, _ in entries if (HERE.parent / "sample-app" / p).exists()]
-    # no machine path in a committed file: WF_HOME (the workflow package) comes from .claude/settings.local.json, written by wf/mount.sh
-    # (a missing WF_HOME is the operator's problem: say so to the operator and let the agent stop, never feed it back to the agent)
-    cmd = '[ -x "$WF_HOME/wf/hooks/agent-done.sh" ] && exec "$WF_HOME/wf/hooks/agent-done.sh" || echo \'{"systemMessage": "pipeline not started: WF_HOME is not set, run wf/mount.sh"}\''
+    # only what exists in the mounted project: for a missing path the sandbox would leave an empty placeholder in the checkout
+    made = {".claude/settings.json", "CODEOWNERS", ".gitignore"}   # written by mount.sh itself
+    there = [TEMPLATE] + ([pathlib.Path(project)] if project else [])
+    mounts = [p for p, _ in entries if p in made or any((d / p).exists() for d in there)]
+    # the pipeline lives in the project (.claude/hooks); a missing hook is the operator's problem: tell the operator, let the agent stop
+    cmd = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" || echo \'{"systemMessage": "pipeline not started: .claude/hooks/agent-done.sh is missing, run wf/mount.sh"}\''
     hook = {"type": "command", "command": cmd, "timeout": 900}
     settings = {
         "autoMemoryEnabled": False,
@@ -155,12 +137,11 @@ def main(argv):
     elif cmd == "protected":
         print(protected(argv[2:]))
     elif cmd == "claude-project":
-        print(claude_project())
+        print(claude_project(argv[2] if len(argv) > 2 else None))
     elif cmd == "classify":
-        print("\n".join(classify(argv[2:] or sys.stdin.read().splitlines())))
-    elif cmd == "outside":
-        for p in outside(argv[2:] or sys.stdin.read().splitlines()):
-            print(p)
+        print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), RISK)))
+    elif cmd == "hooks-config":
+        print(hooks_config(argv[2], argv[3]))
     else:
         sys.exit(__doc__)
 

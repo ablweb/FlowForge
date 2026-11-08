@@ -1,5 +1,5 @@
 # Shared helpers of the pipeline scripts (bash). Source it, do not execute it.
-# The forge address and the repositories come from wf.json next to this file. Secrets live in the per-user state folder
+# The forge address, the repositories and the CI commands come from the project's .claude/wf.json. Secrets live in the per-user state folder
 # (mode 700, outside every project): <user>.env holds the password and token, <user>.hdr the auth header that curl reads with
 # -H @file, so no token ever appears on a command line or in output. WF_STATE moves the folder.
 
@@ -8,7 +8,7 @@ WF_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 STATE=${WF_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/wf/run}
 mkdir -p "$STATE" && chmod 700 "$STATE"
 
-wfcfg() { jq -r "$1" "$WF_LIB/wf.json" 2>/dev/null || true; }   # wf.json is written by mount.sh into the project
+wfcfg() { jq -r "$1" "$WF_LIB/../wf.json" 2>/dev/null || true; }   # .claude/wf.json, written by mount.sh
 BASE=$(wfcfg .forge.base)
 EMAIL_DOMAIN=$(wfcfg .forge.email_domain)
 BODY=${BODY:-$STATE/.body.$$}

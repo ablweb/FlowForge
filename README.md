@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (39 rows, 2026-11-08): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (45 rows, 2026-11-08): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -33,8 +33,21 @@ outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD 
 
 ## Using the workflow (operator)
 
-- Mount the template on a project (`wf/mount.sh PROJECT_DIR OWNER/REPO`), open the project in the Claude Code app and hand tasks
-  to the agents: `Task #N: <title>. <body>` to the developer, `Review task #N.` to the reviewer.
+Once per machine: `make image up bootstrap` (the stack and the accounts). Then, per project:
+
+```
+wf/mount.sh PROJECT_DIR operator/my-app [--image IMAGE --ci "npm test" --fast "npm run lint"]   # files only, nothing overwritten
+git -C PROJECT_DIR add -A && git -C PROJECT_DIR commit -m "chore: mount the workflow"
+wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on main) and operator/my-app-tasks, with the rules
+```
+
+- Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
+  `Review task #N.` to the reviewer. The tasks are issues of the tasks repository.
+- The project's rules live in `.claude/wf.json`: its repositories, its CI (job image, `ci.full`, `ci.fast`), its risk classes and
+  the agent classes. Change them with `wf/apply.sh PROJECT_DIR 'JQ-FILTER'`, for example `'.risk.B.paths += ["lib/**"]'` (agents
+  may then change `lib/`, reviewed) or `'.risk.C.paths += ["Dockerfile"]'` (infrastructure: agents denied, operator only). It
+  checks the change, renders `settings.json` and `CODEOWNERS`, lands them and updates the forge's protection. You can ask your
+  operator session to run it; you approve the command.
 - **Run your session in default permission mode, never auto.** Subagents inherit an auto session's mode, which overrides their
   `permissionMode: dontAsk`, and the agents' restriction (read and write only `src/`, `tests/`, `docs/`, top-level `*.md`) then
   does not apply: in a live probe an agent of an auto session read the token folder and wrote into the home folder. Accept-edits
@@ -50,9 +63,11 @@ outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD 
 | `wf/forgejo.sh` | up, down, status, reset, api, git (adapted from agentForge `dev-forge.sh`) |
 | `wf/bootstrap.sh` | idempotent provisioning from `wf.yml` |
 | `wf/mount.sh` | gives an existing git project the workflow: `wf/mount.sh PROJECT_DIR OWNER/REPO`; the whole template is copied in, the pipeline scripts included |
-| `template/` | what `mount.sh` copies into a project: the agents (`.claude/agents/`), the CI file, a `CLAUDE.md` skeleton, and the pipeline in `.claude/hooks/`: `agent-done.sh` (SubagentStop hook: commits the developer's files, jailed ci-fast, push, PR, CI, review packet; posts the reviewer's verdict), `forge` (fixed verbs per role, called by the hook only), `jail.sh` (bubblewrap), `lib.sh`, `paths.py`; `mount.sh` adds `wf.json`, `settings.json` and `CODEOWNERS` |
+| `template/` | what `mount.sh` copies into a project: the agents (`.claude/agents/`), the CI file, a `CLAUDE.md` skeleton, and the pipeline in `.claude/hooks/`: `agent-done.sh` (SubagentStop hook: commits the developer's files, jailed ci-fast, push, PR, CI, review packet; posts the reviewer's verdict), `forge` (fixed verbs per role, called by the hook only), `jail.sh` (bubblewrap), `lib.sh`, `paths.py`; `mount.sh` adds the project's `.claude/wf.json`, `settings.json`, `CODEOWNERS` and its CI file |
 | `wf/zone-probe.sh` | live check of the agent zone through a developer subagent (prepare, then verify its transcript) |
-| `wf/land.sh` | operator tool: lands class C files (CI, ownership, Makefile, `.claude/`) through a PR and a force-merge |
+| `wf/setup.sh` | puts a mounted project on the forge (app and tasks repositories, protection from the project's class C) |
+| `wf/apply.sh` | changes a project's rules (`.claude/wf.json`) and puts them in force: render, land, forge protection |
+| `wf/land.sh` | operator tool: lands class C files of a project (`-C DIR`, default `sample-app`) through a PR and a force-merge |
 | `wf/seed-tasks.sh`, `wf/tasks/` | six benchmark tasks as issues of `sample-tasks` |
 | `wf/receiver.py` | webhook stub (Discord-shaped payloads), log in `~/.local/state/wf/run/receiver/receiver.jsonl` |
 | `wf/phase2-check.sh` | phase 2 checks and the baseline: `hook`, `jail`, `agents`, `red`, `e2e`, `bench` (`docs/phase2.md`) |

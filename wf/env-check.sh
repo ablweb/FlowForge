@@ -98,16 +98,16 @@ static_checks() {
   got="review:$(code_of bot-review GET "$(R sample-tasks)") merge:$(code_of bot-merge GET "$(R sample-tasks)") dev:$(code_of bot-dev GET "$(R sample-tasks)") review-app:$(code_of bot-review GET "$(R sample-app)")"
   expect E07 "least privilege: no tasks repo for bot-review/bot-merge" "$got" "review:404 merge:404 dev:200 review-app:200"
 
-  want=$(cfg get repos.sample-app.settings)
+  want=$(cfg get repos.app.settings)
   got=$(api wf-admin GET "$(R sample-app)" | jq -c --argjson w "$want" 'with_entries(select(.key as $k | $w | has($k)))')
   [ "$(jq -S . <<<"$got")" = "$(jq -S . <<<"$want")" ] && pass E08 "sample-app repo settings match wf.yml" "squash only, delete branch after merge" || fail E08 "sample-app repo settings match wf.yml" "$got"
 
-  want=$(cfg get repos.sample-app.protection.main | jq -S 'del(.protected_file_classes) | with_entries(.value |= if type == "array" then sort else . end)')
+  want=$(cfg get repos.app.protection.main | jq -S 'del(.protect_class_c) | with_entries(.value |= if type == "array" then sort else . end)')
   got=$(api wf-admin GET "$(R sample-app)/branch_protections/main" | jq -S --argjson w "$want" 'with_entries(select(.key as $k | $w | has($k))) | with_entries(.value |= if type == "array" then sort else . end)')
   [ "$got" = "$want" ] && pass E09 "main protection matches wf.yml" "push off, CI + merge whitelist + review requests block" || fail E09 "main protection matches wf.yml" "$(diff <(echo "$want") <(echo "$got") | oneline)"
 
   got=$(api wf-admin GET "$(R sample-app)/branch_protections/main" | jq -r .protected_file_patterns)
-  expect E17 "class C paths are protected files on main (only a force-merge by operator touches them)" "$got" "$(cfg protected $(cfg get repos.sample-app.protection.main.protected_file_classes | jq -r '.[]'))"
+  expect E17 "class C paths are protected files on main (only a force-merge by operator touches them)" "$got" "$(cfg protected)"
 
   api wf-admin GET "$(R sample-app)/contents/CODEOWNERS?ref=main" | jq -r .content | base64 -d >"$W/co.txt"
   [ "$(cat "$W/co.txt")" = "$(cfg codeowners)" ] && pass E10 "CODEOWNERS in sample-app equals the one rendered from wf.yml" || fail E10 "CODEOWNERS drifted from wf.yml risk classes"
@@ -142,7 +142,7 @@ cleanup_scratch() {
 setup_scratch() {
   cleanup_scratch
   curl -fsS -X DELETE "$MAILPIT/api/v1/messages" >/dev/null
-  SEED_TASKS=$TASKS provision_repo "$APP" sample-app && provision_repo "$TASKS" sample-tasks || { fail S01 "scratch repos provisioned from wf.yml" "provision failed"; return 1; }
+  provision_repo "$APP" app seed_mounted "$WF_ROOT/sample-app" "$OWNER/$TASKS" && provision_repo "$TASKS" tasks seed_dir "$WF_ROOT/tasks-repo" || { fail S01 "scratch repos provisioned from wf.yml" "provision failed"; return 1; }
   api operator POST "$(R $TASKS)/issues" '{"title":"env-check probe task"}' >/dev/null
   git_as bot-dev clone -q "$BASE/$OWNER/$APP.git" "$W/app" && git -C "$W/app" config user.name bot-dev && git -C "$W/app" config user.email "bot-dev@$EMAIL_DOMAIN"
   pass S01 "scratch repos provisioned from wf.yml (same code path as bootstrap)" "$APP, $TASKS"

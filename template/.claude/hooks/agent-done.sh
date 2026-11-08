@@ -2,7 +2,8 @@
 # SubagentStop hook: Claude Code runs it on the host when a subagent finishes, and this is where the pipeline starts. Agents
 # have file tools only (no shell, no git, no credential): everything git and forge happens here. The role is the agent_type
 # Claude Code reports, the task number N comes from the operator's prompt ("Task #N"), the agent's answer from its last message.
-#   developer  commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> jailed make ci-fast -> push ->
+#   developer  commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the jailed quick check (ci.fast of
+#              .claude/wf.json, e.g. make ci-fast) -> push ->
 #              PR (first round) with the merge scheduled -> wait for CI. Whatever is wrong, a red CI included, goes back to the
 #              developer as feedback (exit 2); after 5 rounds the hook gives up. A PR left waiting for its review gets a review
 #              packet: .claude/wf/review/t<N>.md, the forge's diff and the worktree that holds the branch.
@@ -48,7 +49,7 @@ pack() { # PR: the review packet the reviewer reads; the head its verdict binds 
 }
 
 developer() {
-  local b=agent/t$n cur out rc pr s waited ups log bad subj
+  local b=agent/t$n cur out rc pr s waited ups log bad subj fast
   case $top in */.claude/worktrees/*) ;; *) tell "pipeline not started: the developer did not work in a worktree ($top)";; esac
   cd "$top" || exit 0
   cur=$(git symbolic-ref --short HEAD 2>/dev/null) || tell "pipeline not started: detached HEAD in $top"
@@ -69,8 +70,9 @@ developer() {
   fi
   out=$("$FORGE" dev sync 2>&1); rc=$?   # a branch cut from an older main would be blocked at the merge
   [ $rc = 3 ] && reapply; [ $rc = 0 ] || tell "pipeline stopped (task $n): $out"
-  # hooks run outside any sandbox and make ci-fast runs code the agent wrote: jail it (read-only root, no network, no home)
-  out=$("$HERE/jail.sh" "$top" make ci-fast 2>&1) || strike "make ci-fast is failing, fix the files and finish again:
+  # hooks run outside any sandbox and the quick check runs code the agent wrote: jail it (read-only root, no network, no home)
+  fast=$(wfcfg .ci.fast); fast=${fast:-make ci-fast}
+  out=$("$HERE/jail.sh" "$top" sh -c "$fast" 2>&1) || strike "$fast is failing, fix the files and finish again:
 $(tail -n 30 <<<"$out")"
   out=$("$FORGE" dev push --force-with-lease 2>&1) || tell "pipeline stopped (task $n): push refused: $out"
   pr=$("$FORGE" dev pr-of) || tell "pipeline stopped (task $n): cannot look up the PR"

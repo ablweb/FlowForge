@@ -1,20 +1,26 @@
 #!/bin/bash
-# Operator tool: lands files of sample-app/ with the template mounted on it (as bootstrap pushes it) into operator/sample-app as a
-# PR from the operator account, force-merged once CI is green. This is the one way class C files (CI, ownership, Makefile,
-# scripts, .claude, CLAUDE.md, .gitignore) change.
-#   land.sh [--closes TASK] "commit message" path...     paths are relative to the project; a path missing there is removed
+# Operator tool: lands files of a project into its forge repository as a PR from the operator account, force-merged once CI is
+# green. This is the one way class C files (CI, ownership, Makefile, scripts, .claude, CLAUDE.md, .gitignore) change.
+#   land.sh [-C PROJECT_DIR] [--closes TASK] "commit message" path...
+# The files come from PROJECT_DIR's working tree (its .claude/wf.json names the repositories); without -C, from sample-app/ with the
+# template mounted on it (as bootstrap pushes it). Paths are relative to the project; a path missing there is removed.
 set -euo pipefail
-. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-APP=operator/sample-app TASKS=operator/sample-tasks
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+src=; if [ "${1:-}" = -C ]; then src=$(cd "$2" && pwd); shift 2; fi
 closes=; if [ "${1:-}" = --closes ]; then closes=$2; shift 2; fi
 msg=${1:?commit message}; shift; [ $# -gt 0 ] || { say "land.sh: give at least one path"; exit 2; }
 t=$(mktemp -d "$STATE/land.XXXXXX"); trap 'rm -f "$BODY"; rm -rf "$t"' EXIT
-mkdir "$t/src" && mounted_copy "$WF_ROOT/sample-app" "$t/src" "$APP" "$TASKS" || { say "land.sh: mounting the template failed"; exit 1; }
+if [ -z "$src" ]; then
+  src=$t/src; owner=$(cfg get repos.app.owner)
+  mkdir "$src" && mounted_copy "$WF_ROOT/$(cfg get sample.app_content)" "$src" "$owner/$(cfg get sample.app)" "$owner/$(cfg get sample.tasks)" ||
+    { say "land.sh: mounting the template failed"; exit 1; }
+fi
+APP=$(jq -r .app "$src/.claude/wf.json") TASKS=$(jq -r .tasks "$src/.claude/wf.json")
 git_as operator clone -q "$BASE/$APP.git" "$t/r"
 git -C "$t/r" config user.name operator; git -C "$t/r" config user.email "operator@$EMAIL_DOMAIN"
 branch=ops/$(date +%s); git -C "$t/r" checkout -q -b "$branch"
 for p in "$@"; do
-  if [ -e "$t/src/$p" ]; then rm -rf "${t:?}/r/$p"; mkdir -p "$(dirname "$t/r/$p")"; cp -a "$t/src/$p" "$t/r/$p"
+  if [ -e "$src/$p" ]; then rm -rf "${t:?}/r/$p"; mkdir -p "$(dirname "$t/r/$p")"; cp -a "$src/$p" "$t/r/$p"
   else git -C "$t/r" rm -rq --ignore-unmatch -- "$p"; fi
 done
 git -C "$t/r" add -A

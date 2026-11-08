@@ -20,7 +20,7 @@ accounts:
     scopes: [all]
   bot-dev:                        # pushes branches, opens PRs, updates task labels
     scopes: [write:repository, write:issue, read:user]
-  bot-review:                     # posts PR reviews; no access to sample-tasks
+  bot-review:                     # posts PR reviews; no access to the tasks repositories
     scopes: [write:repository, read:issue, read:user]
   bot-merge:                      # merges low-risk PRs; used by the system, never by an agent
     scopes: [write:repository, read:user]
@@ -43,21 +43,34 @@ risk:
 
 agents:
   # Agents have file tools only (no shell, no git). They read and write the paths of these classes and nothing else: an
-  # allow-list in the project settings, refused without a prompt (permissionMode dontAsk). Infrastructure (class C), .git and
-  # the system stay closed. A class C file that one of these globs also matches (CLAUDE.md under *.md) is denied by name.
+  # allow-list in the project settings, refused without a prompt (permissionMode dontAsk); infrastructure (class C) and .git are
+  # denied by name.
   classes: [A, B]
-  # The sandbox now only restricts the operator's own shell in the main session: the project and the system runtime, read-only.
-  readable_system: ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]
+
+# What a project's CI runs, unless mount.sh is told otherwise (--image, --ci, --fast): the job image, the full check (CI) and the
+# quick check the pipeline hook runs in the jail when a developer finishes.
+ci:
+  image: localhost/wf-tools:dev
+  full: make ci
+  fast: make ci-fast
+
+# risk, agents and ci above are the defaults a project starts from: mount.sh writes them into the project's .claude/wf.json, which
+# the project then owns (wf/apply.sh changes it). The profiles below are the forge rules every project's two repositories get.
+
+# The sample project bootstrap creates: sample-app/ pushed with the template mounted on it, and its tasks repository.
+sample:
+  app: sample-app
+  tasks: sample-tasks
+  app_content: sample-app
+  tasks_content: tasks-repo
 
 repos:
-  sample-app:
+  app:
     owner: operator
     private: true
-    content: sample-app            # directory pushed as the first commit on main
-    mount: {tasks: sample-tasks}   # with the template mounted on it (wf/mount.sh), for this tasks repository
     collaborators: {bot-dev: write, bot-review: write, bot-merge: write}
     settings:
-      has_issues: false            # tasks live in sample-tasks, not here
+      has_issues: false            # tasks live in the tasks repository, not here
       has_wiki: false
       has_projects: false
       has_pull_requests: true
@@ -88,10 +101,10 @@ repos:
         # Direct pushes to main stay refused for the owner too (enable_push: false, row G4).
         # The bots are Write collaborators, not admins, so they stay fully bound by the rules.
         apply_to_admins: false
-        # Risk classes whose globs go into protected_file_patterns. A PR touching them cannot be merged by anyone except
+        # The class C globs (of the project's .claude/wf.json) go into protected_file_patterns. A PR touching them cannot be merged by anyone except
         # operator with force_merge (rows S15-S17), whatever the review requests, reviews or statuses say (row F1).
         # This is what makes class C safe against a PR author who strips the review request or forges the CI status.
-        protected_file_classes: [C]
+        protect_class_c: true
     webhooks:
       - path: /app
         events: [push, pull_request, pull_request_review_approved, pull_request_review_rejected,
@@ -101,10 +114,9 @@ repos:
         type: forgejo
         events: [action_run_failure, action_run_recover, action_run_success]
 
-  sample-tasks:
+  tasks:
     owner: operator
     private: true
-    content: tasks-repo
     collaborators: {bot-dev: write}          # bot-review has no access; bot-merge has none either
     settings:
       has_issues: true

@@ -1,4 +1,4 @@
-# phase2-check, model-free groups (hook, hookpar, jail, mount), 2026-11-08. Model-driven groups not re-run (see docs/phase2.md).
+# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-08. Model-driven groups not re-run (see docs/phase2.md).
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
@@ -27,7 +27,7 @@ H07   PASS  conflict markers left in a file: feedback, nothing committed
 H22b  PASS  after the markers are resolved (files only): committed on main, CI green #4
 H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #5
 H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #6
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #2 #1
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #1 #2
 J1    PASS  make ci-fast works inside the jail                                       OK 
 J2    PASS  no network in the jail (localhost:3100 unreachable)                      
 J3    PASS  writes: the worktree yes; the project root and the home directory no     
@@ -36,7 +36,13 @@ J5    PASS  a state folder outside the home directory (WF_STATE) is hidden too
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
-M4    PASS  wf.json names the project's repositories, no local settings are needed,  
+M4    PASS  .claude/wf.json names the project's repositories (tasks default to <app> 
 M5    PASS  mounting again is safe: no duplicate, no leftover file                   
 M6    PASS  a project without make ci and make ci-fast is warned                     
 M7    PASS  the template holds nothing of sample-app, and sample-app holds no templa 
+M8    PASS  a project without make: its own job image, CI and quick check, no make w 
+M9    PASS  apply.sh changes a rule: lib/** becomes class B, the agents may edit it  
+M10   PASS  apply.sh refuses a rule that gives class C to the agents, .claude/wf.jso 
+P01   PASS  setup.sh puts a mounted project on the forge: its history on main, bots, wfcheck-proj, wfcheck-proj-tasks
+P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
+P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile

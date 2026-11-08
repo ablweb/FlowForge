@@ -2,6 +2,7 @@
 # Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | mount | agents | scope | parallel | resume | red | e2e | bench | all
 #   hook    the project's .claude/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real, no model
 #   jail    the bubblewrap jail around make ci-fast, no model
+#   project a non-sample project mounted, put on the forge (setup.sh) and its rules changed (apply.sh); no model
 #   agents  probes run by real worktree subagents in a sample-app checkout (model)
 #   red     feedback path with a live developer: red ci-fast comes back, 3 rounds, the hook gives up (model, scratch repo)
 #   e2e     a class A and a class B task end to end on sample-app, developer then reviewer (model, real spend)
@@ -272,15 +273,51 @@ scenario_mount() {
   [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] && pass M2 "an existing file stays: the project's own CLAUDE.md is not overwritten" || fail M2 "existing CLAUDE.md kept" "$(cat "$P/CLAUDE.md" | head -1)"
   ! grep -rqE "/home/|$WF_ROOT" "$P/.claude" "$P/CODEOWNERS" "$P/.forgejo" && jq -e '.hooks.SubagentStop[0].hooks[0].command | contains("$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh")' "$P/.claude/settings.json" >/dev/null \
     && pass M3 "the project holds no machine path; the hook is found in the project (\$CLAUDE_PROJECT_DIR)" || fail M3 "machine path in the project" "$(grep -rlE "/home/|$WF_ROOT" "$P/.claude" | head -2 | oneline)"
-  [ "$(jq -r .app "$P/.claude/hooks/wf.json")" = operator/demo-app ] && [ ! -e "$P/.claude/settings.local.json" ] \
+  [ "$(jq -r .app "$P/.claude/wf.json")" = operator/demo-app ] && [ "$(jq -r .tasks "$P/.claude/wf.json")" = operator/demo-app-tasks ] && [ ! -e "$P/.claude/settings.local.json" ] \
     && [ -z "$(jq -nc '{agent_type: "Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-done.sh")" ] \
-    && pass M4 "wf.json names the project's repositories, no local settings are needed, the project's own hook runs" || fail M4 "project-local pipeline" "$(cat "$P/.claude/hooks/wf.json" 2>&1 | oneline)"
+    && pass M4 ".claude/wf.json names the project's repositories (tasks default to <app>-tasks), no local settings, the project's own hook runs" || fail M4 "project-local pipeline" "$(cat "$P/.claude/hooks/wf.json" 2>&1 | oneline)"
   out=$("$WF_ROOT/wf/mount.sh" "$P" operator/demo-app 2>&1); rc=$?
   [ $rc = 0 ] && [ -z "$(ls "$P"/*.new "$P"/.claude/*.new "$P"/.claude/hooks/*.new 2>/dev/null)" ] && [ "$(grep -c 'worktrees' "$P/.gitignore")" = 1 ] && pass M5 "mounting again is safe: no duplicate, no leftover file" || fail M5 "idempotent mount" "rc=$rc"
   mkdir -p "$W/mnt2" && git -C "$W/mnt2" init -q && out=$("$WF_ROOT/wf/mount.sh" "$W/mnt2" operator/x 2>&1)
   grep -q "no 'make ci'" <<<"$out" && grep -q "no 'make ci-fast'" <<<"$out" && pass M6 "a project without make ci and make ci-fast is warned" || fail M6 "warning for missing make targets" "$(oneline <<<"$out")"
   ! grep -rqi wordtools "$WF_ROOT/template" && [ ! -e "$WF_ROOT/sample-app/.claude" ] && [ ! -e "$WF_ROOT/sample-app/CODEOWNERS" ] \
     && pass M7 "the template holds nothing of sample-app, and sample-app holds no template file (it is mounted when pushed)" || fail M7 "template and sample apart" "$(grep -rli wordtools "$WF_ROOT/template" | head -2 | oneline)"
+  local N=$W/node; mkdir -p "$N" && git -C "$N" init -q -b main && printf '{}\n' >"$N/package.json"
+  out=$("$WF_ROOT/wf/mount.sh" "$N" operator/node-app --image docker.io/library/node:20 --ci "npm test" --fast "npm run lint" 2>&1)
+  grep -qx '      image: docker.io/library/node:20' "$N/.forgejo/workflows/ci.yml" && grep -qx '      - run: npm test' "$N/.forgejo/workflows/ci.yml" \
+    && [ "$(jq -r .ci.fast "$N/.claude/wf.json")" = "npm run lint" ] && ! grep -q WARNING <<<"$out" \
+    && pass M8 "a project without make: its own job image, CI and quick check, no make warning" || fail M8 "non-make project" "$(oneline <<<"$out")"
+  out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["lib/**"]' --local 2>&1)
+  jq -e '.permissions.allow | index("Edit(/lib/**)")' "$N/.claude/settings.json" >/dev/null && grep -qxF '^lib/.*$ @bot-review' "$N/CODEOWNERS" \
+    && pass M9 "apply.sh changes a rule: lib/** becomes class B, the agents may edit it and bot-review must review it" || fail M9 "apply a rule" "$(oneline <<<"$out")"
+  cp "$N/.claude/wf.json" "$W/wf.keep"; out=$("$WF_ROOT/wf/apply.sh" "$N" '.agents.classes += ["C"]' --local 2>&1); rc=$?
+  [ $rc = 2 ] && cmp -s "$N/.claude/wf.json" "$W/wf.keep" && grep -q 'never the agents' <<<"$out" \
+    && pass M10 "apply.sh refuses a rule that gives class C to the agents, .claude/wf.json unchanged" || fail M10 "refuse class C for agents" "rc=$rc $(oneline <<<"$out")"
+}
+
+# ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)
+scenario_project() {
+  local N=$W/proj9 app=wfcheck-proj tasks=wfcheck-proj-tasks c out rc
+  for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
+  mkdir -p "$N" && cp -a "$WF_ROOT/sample-app/." "$N/" && git -C "$N" init -q -b main && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "a project"
+  "$WF_ROOT/wf/mount.sh" "$N" "$OWNER/$app" >/dev/null 2>&1 && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "chore: mount the workflow"
+  out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?
+  c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
+  [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/branches/main" | jq -r .commit.id)" = "$(git -C "$N" rev-parse HEAD)" ] && [ "$c" = "$(cfg protected "$N")" ] \
+    && [ "$(api wf-admin GET "/repos/$OWNER/$app/collaborators/bot-dev/permission" | jq -r .permission)" = write ] \
+    && api wf-admin GET "/repos/$OWNER/$tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null \
+    && pass P01 "setup.sh puts a mounted project on the forge: its history on main, bots, protection from its own class C, a tasks repository" "$app, $tasks" \
+    || fail P01 "setup a project" "rc=$rc $(oneline <<<"$out") protected=$c"
+  out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["lib/**"]' 2>&1); rc=$?
+  [ $rc = 0 ] && api wf-admin GET "/repos/$OWNER/$app/contents/.claude/settings.json?ref=main" | jq -r .content | base64 -d | jq -e '.permissions.allow | index("Edit(/lib/**)")' >/dev/null \
+    && [ "$(git -C "$N" rev-parse HEAD)" = "$(api wf-admin GET "/repos/$OWNER/$app/branches/main" | jq -r .commit.id)" ] && [ -z "$(git -C "$N" status --porcelain)" ] \
+    && pass P02 "apply.sh lands a rule change on main (PR, CI, force-merge) and brings the checkout to the new main" "$(grep -o 'PR #[0-9]*' <<<"$out" | head -1)" \
+    || fail P02 "apply lands a change" "rc=$rc $(oneline <<<"$out")"
+  out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.C.paths += ["Dockerfile"]' 2>&1); rc=$?
+  c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
+  [ $rc = 0 ] && [[ $c == *";Dockerfile" ]] && jq -e '.permissions.deny | index("Read(/Dockerfile)")' "$N/.claude/settings.json" >/dev/null \
+    && pass P03 "a new class C path: the forge protects it and the agents are denied it" "$c" || fail P03 "new class C path" "rc=$rc $(oneline <<<"$out") protected=$c"
+  for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 
 # ---------------------------------------------------------------- scope (agents cannot read other projects)
@@ -478,6 +515,7 @@ case $GROUP in
   agents) scenario_agents;;
   red) setup_scratch && scenario_red;;
   mount) scenario_mount;;
+  project) scenario_project;;
   scope) scenario_scope;;
   parallel) setup_scratch && scenario_parallel;;
   resume) setup_scratch && scenario_resume;;

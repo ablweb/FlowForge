@@ -7,7 +7,7 @@ developer and reviewer subagents do the compute in a restricted zone. When a sub
 This is the baseline an Agent SDK dispatcher has to beat. The launcher, the orchestrator agent and agent-callable `forge`
 of an earlier attempt are gone (kept in `.wf/archive-scripted/`, local only).
 
-Built and tested: the model-free groups pass, 39 rows, 0 failed (hook, hookpar, jail, mount) (`docs/data/phase2-check-last.txt`, 2026-11-08, after the agents lost shell and git; the model-driven groups are out of date, see "Agents without shell or git"); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
+Built and tested: the model-free groups pass, 45 rows, 0 failed (hook, hookpar, jail, mount, project) (`docs/data/phase2-check-last.txt`, 2026-11-08, after the agents lost shell and git; the model-driven groups are out of date, see "Agents without shell or git"); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
 
 ## Flow
 
@@ -152,6 +152,18 @@ list allowed folders or tell the agent to leave infrastructure alone; the permis
 project with its own `CLAUDE.md` and `.gitignore`. Bootstrap (`mount:` in `wf.yml`) and `land.sh` push `sample-app/` with the
 template mounted on it (`mounted_copy` in `wf/lib.sh`), so the forge holds the same files as before; the checks run the scripts
 of the checked-out project (`.claude/hooks/` of the checkout), not the package's copies.
+
+### Any project, its own rules (2026-11-08)
+
+Issues 8 to 10 of the review. **Forge side**: `wf/setup.sh` puts a mounted, committed project on the forge with the same code
+path as bootstrap (`provision_repo` with the profiles `app` and `tasks` of `wf.yml`, seeded with the project's history); bootstrap,
+`land.sh` and the forge tool no longer assume `sample-app`. **Contracts**: a project's rules are its own `.claude/wf.json` (written
+once by `mount.sh` from the defaults, then the project's): repositories, CI image and commands (`--image`, `--ci`, `--fast`; the
+hook runs `ci.fast`, the CI file `ci.full`), risk classes and agent classes; nothing requires `make` or Python. **Changing a
+rule**: `wf/apply.sh DIR 'JQ-FILTER'` edits it, refuses an invalid one (class C as an agent class), renders `settings.json` and
+`CODEOWNERS`, lands them and sets the forge's protected files. The project settings no longer hold a sandbox: agents have no
+shell, and the operator's shell must reach the forge to land. Checks: `mount` M8 to M10 (a `npm` project, a rule added, a bad
+rule refused), `project` P01 to P03 (setup, a class B path added and landed, a class C path protected and denied on the forge).
 
 ### Known limits (not fixed)
 

@@ -37,12 +37,12 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 15 | When a developer finishes: commit → sync onto `main` → `ci-fast` in the jail → push → open the PR once → schedule the merge → wait for CI (up to 600 s) → a review packet if the PR waits for its review. | hook |
-| 16 | A red `ci-fast`, a red CI (the log included), conflict markers left in a file, or a conflict with `main` goes back to the developer as feedback. On a conflict the hook puts the change on `main`'s files with conflict markers for the developer to resolve. A CI that failed on the network, a refused push or a forge error goes to the operator instead. | hook |
+| 15 | When a developer finishes: commit → sync onto `main` → the quick check (`ci.fast`) in the jail → push → open the PR once → schedule the merge → wait for CI (up to 600 s) → a review packet if the PR waits for its review. | hook |
+| 16 | A red quick check, a red CI (the log included), conflict markers left in a file, or a conflict with `main` goes back to the developer as feedback. On a conflict the hook puts the change on `main`'s files with conflict markers for the developer to resolve. A CI that failed on the network, a refused push or a forge error goes to the operator instead. | hook |
 | 16b | While waiting for CI, an unapproved PR that falls behind `main` is updated; on green CI the hook merges now (the schedule is the fallback). | hook |
 | 17 | After 5 feedback rounds the hook gives up and tells the operator. | hook (counter per agent in the state folder) |
 | 18 | The PR title is the first commit's subject; the body is `Closes operator/sample-tasks#N`. | forge tool |
-| 19 | `make ci-fast` in the hook runs in the jail: read-only filesystem, no network, no home folder. | `jail.sh` |
+| 19 | The quick check in the hook (`ci.fast` of `.claude/wf.json`, e.g. `make ci-fast`) runs in the jail: read-only filesystem, no network, no home folder, the state folder hidden. | `jail.sh` |
 
 ## Review
 
@@ -84,4 +84,6 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 33 | In scope: the CI/CD pipeline integrated with Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, automated Structurizr DSL, minimal/full packages, a GitHub host, containers for agents. | user decision |
 | 34 | Keep it simple and lean; no new mechanism without a measured need. | user decision |
 | 35 | Docs use only terms defined in the glossary; a new term is added there first. | review of docs |
-| 36 | The project holds the whole template, the pipeline scripts included (`.claude/hooks/`), and no machine path: the hook is found as `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`, the forge address and repositories are in `.claude/hooks/wf.json`. Only the secrets live outside it. | `mount.sh`, `cfg.py` |
+| 36 | The project holds the whole template and its own rules, and no machine path: the pipeline scripts in `.claude/hooks/` (the hook is found as `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`), its rules in `.claude/wf.json` (repositories, CI commands and image, risk and agent classes). Only the secrets live outside it. | `mount.sh`, `cfg.py` |
+| 37 | The rules change only through `apply.sh` (run by the operator, approved by the user): the `.claude/wf.json` change is checked (class C never an agent class), the generated files are rendered from it and landed, and the forge's protected files follow the new class C. | `apply.sh`, `cfg.py check`, deny rules (agents cannot touch `.claude/`) |
+| 38 | The project's own commands run its checks: `ci.full` in CI, `ci.fast` in the hook; nothing requires `make` or Python. | `mount.sh`, the CI file, the hook |

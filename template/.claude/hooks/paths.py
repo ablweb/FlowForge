@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Risk class of a path, from wf.json next to this file (rendered from the workflow's wf.yml).
+"""Risk class of a path, from the project's .claude/wf.json.
 
 usage: paths.py classify [path...]   'CLASS path' per path, the highest class whose globs match ('-' when none)
        paths.py outside [path...]    the paths an agent may not change (their class is not an agent class)
@@ -34,8 +34,8 @@ def glob_to_regex(glob):
 
 
 def classify(paths, risk):
-    """risk: {class: [glob, ...]}. One 'CLASS path' line per path."""
-    rules = [(cls, re.compile(glob_to_regex(g))) for cls, globs in risk.items() for g in globs]
+    """risk: {class: {"paths": [glob, ...], ...}}. One 'CLASS path' line per path."""
+    rules = [(cls, re.compile(glob_to_regex(g))) for cls, spec in risk.items() for g in spec["paths"]]
     return [f"{max((c for c, rx in rules if rx.match(p)), default='-')} {p}" for p in paths]
 
 
@@ -44,7 +44,7 @@ def outside(paths, risk, zone):
 
 
 def main(argv):
-    cfg = json.loads((pathlib.Path(__file__).resolve().parent / "wf.json").read_text())
+    cfg = json.loads((pathlib.Path(__file__).resolve().parent.parent / "wf.json").read_text())
     cmd = argv[1] if len(argv) > 1 else ""
     paths = argv[2:] or sys.stdin.read().splitlines()
     if cmd == "classify":

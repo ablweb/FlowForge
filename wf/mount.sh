@@ -1,15 +1,19 @@
 #!/bin/bash
-# mount.sh PROJECT_DIR OWNER/REPO [OWNER/TASKS-REPO]: gives an existing git project the workflow.
-# Copies the whole template (template/) into the project: agents and the pipeline scripts (.claude/agents, .claude/hooks), the project
-# settings, CODEOWNERS, the CI file, CLAUDE.md, and .claude/hooks/wf.json (forge address and repository names). The project then
-# holds everything it runs; secrets stay in the per-user state folder. Nothing is committed and nothing is overwritten: a file that
-# exists stays. The project must offer `make ci` and `make ci-fast`. This only changes files on this machine: the project still has
-# to exist as a repository on the forge with the workflow's protection rules (not automated yet; see docs/COMPONENTS.md, `mount.sh`).
+# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND]: gives an existing git project the
+# workflow, files only. Copies the template (template/) into the project: the agents and the pipeline scripts (.claude/agents,
+# .claude/hooks), a CLAUDE.md skeleton, and writes .claude/wf.json, the project's own workflow config: its forge repositories (tasks
+# default to OWNER/<app>-tasks), its CI (job image, the full check CI runs, the quick check the pipeline runs; defaults from wf.yml,
+# `make ci` and `make ci-fast`), and the risk and agent classes. From it come the CI file (once) and the generated
+# .claude/settings.json and CODEOWNERS. Nothing is committed and nothing is overwritten: a file that exists stays.
+# Then: commit the files, wf/setup.sh PROJECT_DIR (the forge side); later changes go through wf/apply.sh.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; tasks=${3:-operator/sample-tasks}
+proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; shift 2
+tasks=${repo}-tasks; [ $# -gt 0 ] && [[ $1 != --* ]] && { tasks=$1; shift; }
+image=$(cfg get ci.image) full=$(cfg get ci.full) fast=$(cfg get ci.fast)
+while [ $# -gt 0 ]; do case $1 in --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
 [ -e "$proj/.git" ] || { say "mount.sh: $proj is not a git project"; exit 2; }
-[[ $repo == */* ]] || { say "mount.sh: the repository is owner/name"; exit 2; }
+[[ $repo == */* && $tasks == */* ]] || { say "mount.sh: repositories are owner/name"; exit 2; }
 T=$WF_ROOT/template; proj=$(cd "$proj" && pwd)
 mkdir -p "$proj/.claude/agents" "$proj/.claude/hooks" "$proj/.forgejo/workflows"
 
@@ -22,14 +26,20 @@ gen() { # DEST CMD...: write the output of CMD unless the file exists; a differe
   elif cmp -s "$1" "$1.new"; then rm -f "$1.new"; say "kept (same): ${1#$proj/}"
   else say "kept (exists, differs): ${1#$proj/} (the new one is ${1#$proj/}.new)"; fi
 }
+ci_file() { # the template's CI file with the project's image and full check
+  jq -nj --arg i "$(jq -r .ci.image "$proj/.claude/wf.json")" --arg c "$(jq -r .ci.full "$proj/.claude/wf.json")" --rawfile t "$T/.forgejo/workflows/ci.yml" \
+    '$t | sub("@IMAGE@"; $i) | sub("@CI@"; $c)'
+}
 for f in "$T"/.claude/agents/*.md; do put "$f" "$proj/.claude/agents/$(basename "$f")"; done
 for f in agent-done.sh forge jail.sh lib.sh paths.py; do put "$T/.claude/hooks/$f" "$proj/.claude/hooks/$f"; done
 put "$T/CLAUDE.md" "$proj/CLAUDE.md"   # a skeleton; the project's own CLAUDE.md stays
-put "$T/.forgejo/workflows/ci.yml" "$proj/.forgejo/workflows/ci.yml"
-gen "$proj/.claude/hooks/wf.json" cfg hooks-config "$repo" "$tasks"
+[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
+[ -e "$proj/.forgejo/workflows/ci.yml" ] && say "kept (exists): .forgejo/workflows/ci.yml" || { ci_file >"$proj/.forgejo/workflows/ci.yml"; say "added: .forgejo/workflows/ci.yml"; }
 gen "$proj/.claude/settings.json" cfg claude-project "$proj"
-gen "$proj/CODEOWNERS" cfg codeowners
+gen "$proj/CODEOWNERS" cfg codeowners "$proj"
 for line in ".claude/settings.local.json" ".claude/worktrees/" ".claude/wf/"; do grep -qxF "$line" "$proj/.gitignore" 2>/dev/null || printf '%s\n' "$line" >>"$proj/.gitignore"; done
 
-for tgt in ci ci-fast; do make -C "$proj" -n "$tgt" >/dev/null 2>&1 || say "WARNING: the project has no 'make $tgt' (the workflow needs it)"; done
-say "mounted on $proj for $repo (files only). The forge side is not automated yet: the project must exist as $repo on the forge with the protection rules."
+for c in "$(jq -r .ci.full "$proj/.claude/wf.json")" "$(jq -r .ci.fast "$proj/.claude/wf.json")"; do   # a make target the project lacks
+  [[ $c =~ ^make\ ([A-Za-z0-9_.-]+)$ ]] && ! make -C "$proj" -n "${BASH_REMATCH[1]}" >/dev/null 2>&1 && say "WARNING: the project has no '$c' (its CI or the pipeline runs it)"
+done
+say "mounted on $proj for $(jq -r .app "$proj/.claude/wf.json") (files only). Commit them, then wf/setup.sh $proj puts the project on the forge."

@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 10
     runs-on: docker
     container:
-      image: localhost/wf-tools:dev
+      image: @IMAGE@
     steps:
       - uses: actions/checkout@v4
-      - run: make ci
+      - run: @CI@

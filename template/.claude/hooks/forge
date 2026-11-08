@@ -13,7 +13,7 @@
 # update-branch merges main into the branch of a PR on the forge that fell behind while it waited for its review. pr-open writes the closing keyword
 # for TASK itself. automerge (as bot-merge) schedules the squash merge for when the checks pass; call it right after a push,
 # a schedule made after CI finished never fires; the server still waits for approvals. approve and request-changes name the
-# head SHA that was reviewed and are refused when the PR has moved on. The repos come from wf.json; FORGE_APP and FORGE_TASKS override them.
+# head SHA that was reviewed and are refused when the PR has moved on. The repos come from .claude/wf.json; FORGE_APP and FORGE_TASKS override them.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 

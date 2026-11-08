@@ -49,20 +49,24 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **pipeline** | What starts by itself when an agent finishes: commit, sync, `ci-fast` in a jail, push, PR, scheduled merge, CI, review packet, review, merge. |
+| **pipeline** | What starts by itself when an agent finishes: commit, sync, the quick check in a jail, push, PR, scheduled merge, CI, review packet, review, merge. |
 | **pipeline hook** | `.claude/hooks/agent-done.sh` in the project: the program that runs the pipeline when a subagent finishes. |
-| **hook** | A command Claude Code runs on an event. It runs on the host, outside the sandbox. The event used here is `SubagentStop`. |
+| **hook** | A command Claude Code runs on an event. It runs on the host, with no restriction of its own. The event used here is `SubagentStop`. |
 | **feedback** | A hook refusing to let an agent finish and sending it the reason (exit code 2). The agent continues. |
 | **strike** | One round of feedback. After 5 the hook gives up and tells the operator. Counted per agent in the state folder. |
 | **sync** | Rebasing the branch onto the forge's `main` (`forge dev sync`), so it is not an outdated branch. |
 | **outdated branch** | A PR branch that is behind `main`. The forge refuses to merge it. |
-| **`ci-fast`** | `make ci-fast`: lint and the fast tests. Run by the developer before every commit and by the hook. |
+| **quick check / `ci.fast`** | The project's fast check (lint and the quick tests; `make ci-fast` in `sample-app`), named in `.claude/wf.json`. Run by the hook, in the jail, when a developer finishes. |
+| **full check / `ci.full`** | What CI runs on every PR (`make ci` in `sample-app`), written into the CI file at mount. |
 | **CI** | Continuous integration: `make ci` (lint, all tests, 100 % coverage, build) run by the forge's runner in a container on every PR. |
 | **CI run / CI round** | One CI execution on one head. A round is one fix attempt after a red run. |
 | **scheduled merge (auto-merge)** | A merge registered with the forge to happen by itself once checks pass and approvals exist. The pipeline sets it right after each push. |
 | **squash merge** | The merge style: all commits of the PR become one commit on `main`. The only one allowed. |
 | **force-merge** | A merge by `operator` that overrides the checks. The only way class C lands. |
-| **land / `land.sh`** | The operator tool that puts files into `sample-app` through a PR and a force-merge. |
+| **land / `land.sh`** | The operator tool that puts class C files of a project on its main through a PR and a force-merge. |
+| **project config / `.claude/wf.json`** | A project's own workflow rules: repositories, CI, risk classes, agent classes. Written by `mount.sh`, changed by `apply.sh`. |
+| **setup / `setup.sh`** | Putting a mounted project on the forge: its app and tasks repositories with the profiles' rules. |
+| **apply / `apply.sh`** | Changing a project's rules: edit `.claude/wf.json`, render, land, update the forge's protection. |
 | **protected files** | Class C paths. Only `operator`'s force-merge can merge a PR that touches them. |
 | **`refs/wf/main`** | A local copy of the forge's `main`, refreshed by sync; the hook rebases onto it. |
 
@@ -75,8 +79,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **allow-list** | The permission rules in `.claude/settings.json` that open the agent classes' paths and nothing else; with `permissionMode: dontAsk` the rest is refused without a prompt. Holds only when the operator's session is in default mode (a subagent of an auto parent runs in auto). |
 | **worktree** | A second working folder of the same git repository. Each subagent gets one under `.claude/worktrees/`. |
 | **`isolation: worktree`** | The field in an agent file that makes Claude Code give the subagent its own worktree. |
-| **sandbox** | Claude Code's operating-system restriction on shell commands. Agents have no shell, so here it restricts the operator's own shell in the main session. |
-| **jail** | `.claude/hooks/jail.sh`: a bubblewrap restriction around `make ci-fast` when the hook runs it (hooks are not sandboxed): read-only filesystem, writable worktree, no network, no home folder, the state folder hidden. |
+| **sandbox** | Claude Code's operating-system restriction on shell commands. Not used: agents have no shell, and the operator's shell must reach the forge. |
+| **jail** | `.claude/hooks/jail.sh`: a bubblewrap restriction around the quick check when the hook runs it (hooks have no restriction of their own): read-only filesystem, writable worktree, no network, no home folder, the state folder hidden. |
 | **access token** | A secret that lets a script use the forge API. Kept in the state folder, never shown, never given to agents. (Not an LLM token.) |
 | **native** | Using only Claude Code's built-in features (Agent tool, subagents, worktrees, hooks, permissions) with no orchestration code of our own. |
 

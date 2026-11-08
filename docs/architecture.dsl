@@ -5,7 +5,7 @@
  * settings in /etc/claude-code, a GitHub host pass, per-task model/effort choice.
  * Render: structurizr-cli export -workspace docs/architecture.dsl -format mermaid  (or Structurizr Lite)
  */
-workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with risk-class merge rules and a sandboxed agent harness" {
+workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with risk-class merge rules and a file-tools-only agent zone" {
 
     !identifiers hierarchical
 
@@ -25,7 +25,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
 
         wf = softwareSystem "wf (this repo)" "Declarative config, bootstrap, narrow forge tool, hook that starts the pipeline, landing tool and test harnesses." {
             wfyml = container "wf.yml" "Single source of truth: accounts and scopes, risk classes A/B/C, repo settings and protection, webhooks, agent model and budget, the readable system paths." "YAML" "Config"
-            cfg = container "cfg.py" "Reads wf.yml and renders: CODEOWNERS (Go regexes), protected_file_patterns, path classify, and the project settings (sandbox, Edit/Read denies, SubagentStop hook)." "Python"
+            cfg = container "cfg.py" "Reads wf.yml and renders: CODEOWNERS (Go regexes), protected_file_patterns, path classify, and the project settings (agent allow-list, Edit/Read denies, sandbox for the operator shell, SubagentStop hook)." "Python"
             lib = container "lib.sh" "Shared helpers: token files in .wf/run (mode 700), api and git_as wrappers so no token is on a command line." "Bash"
             forgejoSh = container "forgejo.sh" "up/down/status/reset of the podman stack; api and git helpers." "Bash"
             bootstrap = container "bootstrap.sh" "Idempotent: accounts, tokens, repos, settings, protection, labels, milestones, webhooks from wf.yml. seed-tasks.sh loads wf/tasks/*.md as issues." "Bash"
@@ -33,8 +33,8 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
             landSh = container "land.sh" "Lands class C files: PR as operator, wait for CI green, force-merge." "Bash"
             envCheck = container "env-check.sh" "75-row regression of forge behaviour and forge tool (docs/data/env-check-last.txt)." "Bash" "Test"
             template = container "sample-app/ (mounted template)" "What a project gets: .claude/ (developer and reviewer agents, settings), CLAUDE.md, CODEOWNERS, Makefile, scripts, src, tests. All class C except src and tests." "Files" "Config"
-            hook = container "agent-done.sh" "SubagentStop hook, host side: developer finished -> jailed make ci-fast, push, PR, merge scheduled, wait for CI (red goes back to the developer); reviewer finished -> posts REVIEW.md as a review." "Bash"
-            subagents = container "Developer and reviewer subagents" "Claude Code subagents in their own git worktrees, started by the operator. Sandbox on, fail closed, no network, secrets unreadable, class C read-only, no forge access." "Claude Code + OS sandbox" "Agent"
+            hook = container "agent-done.sh" "SubagentStop hook, host side: developer finished -> commits its files on agent/t<N>, rebase, jailed make ci-fast, push, PR, merge scheduled, wait for CI (red goes back to the developer), review packet; reviewer finished -> posts the verdict of its final message." "Bash"
+            subagents = container "Developer and reviewer subagents" "Claude Code subagents started by the operator; the developer in its own git worktree. File tools only (no shell, no git, no network); read and write allowed only on src, tests, docs and top-level *.md; no forge access." "Claude Code permissions" "Agent"
         }
 
         # people
@@ -54,7 +54,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
         wf.forgejoSh -> forgejo.receiver "Starts and stops" "podman"
 
         # agent session
-        wf.subagents -> anthropic "Model calls" "HTTPS (outside the sandbox)"
+        wf.subagents -> anthropic "Model calls" "HTTPS (Claude Code itself)"
         operator -> wf.subagents "Hands over a task or a branch" "Agent tool"
         wf.subagents -> wf.hook "Finishing triggers it" "SubagentStop"
         wf.hook -> wf.forgeTool "Push, PR, merge schedule, CI wait, review" "bash"

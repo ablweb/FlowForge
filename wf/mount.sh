@@ -25,7 +25,7 @@ put "$T/.forgejo/workflows/ci.yml" "$proj/.forgejo/workflows/ci.yml"
 
 # what is specific to this machine and operator: not committed
 jq -n --arg h "$WF_ROOT" --arg a "$repo" --arg t "$tasks" '{env: {WF_HOME: $h, FORGE_APP: $a, FORGE_TASKS: $t}}' >"$proj/.claude/settings.local.json"; say "written: .claude/settings.local.json (WF_HOME, FORGE_APP, FORGE_TASKS)"
-for line in ".claude/settings.local.json" ".claude/worktrees/"; do grep -qxF "$line" "$proj/.gitignore" 2>/dev/null || printf '%s\n' "$line" >>"$proj/.gitignore"; done
+for line in ".claude/settings.local.json" ".claude/worktrees/" ".claude/wf/"; do grep -qxF "$line" "$proj/.gitignore" 2>/dev/null || printf '%s\n' "$line" >>"$proj/.gitignore"; done
 
 for tgt in ci ci-fast; do make -C "$proj" -n "$tgt" >/dev/null 2>&1 || say "WARNING: the project has no 'make $tgt' (the workflow needs it)"; done
 say "mounted on $proj for $repo (files only). The forge side is not automated yet: the project must exist as $repo on the forge with the protection rules."

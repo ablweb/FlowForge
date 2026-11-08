@@ -7,7 +7,7 @@ developer and reviewer subagents do the compute in a restricted zone. When a sub
 This is the baseline an Agent SDK dispatcher has to beat. The launcher, the orchestrator agent and agent-callable `forge`
 of an earlier attempt are gone (kept in `.wf/archive-scripted/`, local only).
 
-Built and tested: 46 rows, 0 failed (`docs/data/phase2-check-last.txt`, run by `wf/phase2-check.sh`); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
+Built and tested: the model-free groups pass, 38 rows, 0 failed (`docs/data/phase2-check-last.txt`, 2026-11-08, after the agents lost shell and git; the model-driven groups are out of date, see "Agents without shell or git"); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
 
 ## Flow
 
@@ -68,12 +68,41 @@ Found on the way: two hooks syncing at the same moment race for the repository's
 update reports failure for a moment (a red CI is believed only if it stays); a PR can go green just before another merges (the
 order above).
 
+### Agents without shell or git (2026-11-08)
+
+Two holes came from agents sharing the repository's `.git` through the sandbox: the strike counter (`wf-strikes` in the
+worktree's git directory) could be deleted by the agent, and `refs/wf/main`, which the reviewer diffed against, could be moved
+by a developer to hide part of a PR from the reviewer. Rather than patch both, agents no longer touch git or a shell at all:
+
+| Before | Now |
+|---|---|
+| developer: Read, Edit, Write, Bash; reviewer: Read, Write, Bash | developer: Read, Edit, Write, Glob, Grep; reviewer: Read, Glob, Grep |
+| sandbox allow-list for Bash: the project (`.git` included) and the system runtime; file tools `Read(/**)`, `Edit(/**)` | permission allow-list for the file tools: only the agent classes' paths (`src/**`, `tests/**`, `docs/**`, top-level `*.md`, minus `CLAUDE.md`), in the checkout and the worktrees, plus reading the review packets; refused otherwise (`dontAsk`) |
+| developer runs `make ci-fast`, `git switch -c agent/t<N>`, commits | the hook commits on `agent/t<N>` as `bot-dev` (N from the prompt `Task #N`, subject from the final message) and runs `make ci-fast` in the jail; a red run comes back as feedback |
+| rebase conflict: feedback telling the developer to run `git rebase` | the hook puts the change on `main`'s files with conflict markers; the developer resolves them with the file tools |
+| reviewer diffs `refs/wf/main...BRANCH`, writes `REVIEW.md`, in its own worktree | the hook writes a review packet (the forge's diff, the worktree with the branch) when a PR waits for its review; the reviewer has no worktree, its verdict is line 1 of its final message |
+| strikes in the worktree's git directory, 3 rounds | strikes per agent in `.wf/run/hook`, 5 rounds (red `ci-fast` now costs a round; the limit is not measured) |
+| review bound to the reviewer's local branch | review bound to the head the packet was written for, kept in `.wf/run/hook` |
+
+The agent classes are `agents.classes` in `wf.yml`; `cfg.py claude-project` renders the rules. Claude Code reads a leading
+`/` in project-settings rules as the project root (its own setting docs, and its code re-roots such rules onto a subagent's
+worktree); the rules are written for both the checkout and `.claude/worktrees/*/` so either reading works. `CLAUDE.md` now
+states the lint rules, since agents can no longer read `scripts/` or the `Makefile`.
+
+Checked without a model, all passing: `phase2-check.sh hook` and `hookpar` (rows H01 to H25, H22b), `jail`, `mount` (38 rows). **Not checked**: the
+model-driven groups (`agents`, `scope`, `parallel`, `resume`, `red`, `e2e`, `bench`) start agents with `claude -p` as the test
+driver and still assume the old agents; they are out of date. The allow-list itself (that an agent really gets nothing outside
+its paths, Glob and Grep included, which Claude Code applies Read rules to on a best-effort basis) is verified only by a run of the
+workflow through the app.
+
 ### Known limits (not fixed)
 
-- The file rule is an allow-list in Claude Code's sandbox (everything closed, the project and the system runtime open). It was configured, not re-tested: it is Claude Code's tool, and the next whole-workflow run through the app is the check. Claude Code's own scratch folder `/tmp/claude-<uid>` was readable under the earlier deny-list; whether the allow-list closes it is not verified.
-- Claude Code itself refuses file-tool edits outside a subagent's worktree ("isolated in the worktree"); the Edit deny rules for
-  class C were therefore not exercised by the file tools. In a worktree a class C file can be edited, and `forge dev push`
-  and the server refuse it.
+- The agent zone is Claude Code's permission rules; they were configured from its documented behaviour, not exercised by a live
+  agent yet (see above). Claude Code's own scratch folder `/tmp/claude-<uid>` is outside the allowed paths; that the file tools
+  refuse it is not verified.
+- Claude Code itself refuses file-tool edits outside a subagent's worktree ("isolated in the worktree"). A class C file in a
+  worktree is outside the allowed paths; if one changed anyway, the hook stops before committing, and `forge dev push` and the
+  server refuse it.
 - A PR that is approved while its CI is still running, when `main` moves on at that moment, is outdated and stays blocked: updating it
   would dismiss the approval. Every other case is handled (see below). The operator starts a new reviewer; the hook updates before approving.
 - The runner sometimes fails to fetch `actions/checkout` (DNS refused, two jobs starting together). The hook recognises it, tells the

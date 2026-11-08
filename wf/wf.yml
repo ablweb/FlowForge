@@ -42,8 +42,11 @@ risk:
     paths: [".forgejo/**", ".github/**", ".claude/**", "CLAUDE.md", "CODEOWNERS", "Makefile", "scripts/**"]
 
 agents:
-  # An agent may read its own project and the system's runtime (read-only), nothing else: everything is closed and these are
-  # opened (an allow-list, enforced by Claude Code's sandbox). It writes only in its worktree.
+  # Agents have file tools only (no shell, no git). They read and write the paths of these classes and nothing else: an
+  # allow-list in the project settings, refused without a prompt (permissionMode dontAsk). Infrastructure (class C), .git and
+  # the system stay closed. A class C file that one of these globs also matches (CLAUDE.md under *.md) is denied by name.
+  classes: [A, B]
+  # The sandbox now only restricts the operator's own shell in the main session: the project and the system runtime, read-only.
   readable_system: ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"]
 
 repos:

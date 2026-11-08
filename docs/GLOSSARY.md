@@ -23,7 +23,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **agent** | A Claude model instance doing one job with limited tools. Here: the developer or the reviewer. |
 | **subagent** | An agent started by the main session with Claude Code's Agent tool. It has its own context and tools. |
 | **developer** | Subagent that implements one task on a branch. Defined in `sample-app/.claude/agents/developer.md`. |
-| **reviewer** | Subagent that reviews one branch and writes `REVIEW.md`. Defined in `reviewer.md`. |
+| **reviewer** | Subagent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
 | **test driver** | A main session the check script starts per task (T2), because the script has no app to type into and something must call the Agent tool. It stands in for the operator, is not part of the workflow, and is excluded from the comparison. |
 | **bot accounts** | Forge accounts the pipeline uses so author, approver and merger differ: `bot-dev` (pushes, opens PRs), `bot-review` (posts reviews), `bot-merge` (merges). Agents never hold their tokens. |
@@ -40,19 +40,20 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **class C** | CI, ownership and agent settings: `.forgejo/**`, `.github/**`, `.claude/**`, `CLAUDE.md`, `CODEOWNERS`, `Makefile`, `scripts/**`. Changed by the operator only. |
 | **PR** | Pull request on the forge: the proposal to merge a branch into `main`. |
 | **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
-| **REVIEW.md** | The reviewer's verdict file: line 1 `branch: agent/t<N>`, line 2 `verdict: approve` or `verdict: request-changes`, then comments. |
+| **review packet** | `.claude/wf/review/t<N>.md`, written by the hook when a PR waits for its review: the PR, its head, the forge's diff and the worktree that holds the branch's files. Agents read it; only the hook writes it. The head it was written for is kept in `.wf/run`. |
+| **final message** | The last answer of a subagent; Claude Code hands it to the hook. The developer's first line becomes the commit subject; the reviewer's first line is its verdict. |
 | **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
-| **verdict** | `approve` or `request-changes`. Nothing else exists. |
+| **verdict** | `verdict: approve` or `verdict: request-changes`, line 1 of the reviewer's final message, comments after. Nothing else exists. |
 
 ## Pipeline
 
 | Term | Meaning |
 |---|---|
-| **pipeline** | What starts by itself when an agent finishes: sync, `ci-fast` in a jail, push, PR, scheduled merge, CI, review, merge. |
+| **pipeline** | What starts by itself when an agent finishes: commit, sync, `ci-fast` in a jail, push, PR, scheduled merge, CI, review packet, review, merge. |
 | **pipeline hook** | `wf/hooks/agent-done.sh`: the program that runs the pipeline when a subagent finishes. |
 | **hook** | A command Claude Code runs on an event. It runs on the host, outside the sandbox. The event used here is `SubagentStop`. |
 | **feedback** | A hook refusing to let an agent finish and sending it the reason (exit code 2). The agent continues. |
-| **strike** | One round of feedback. After 3 the hook gives up and tells the operator. |
+| **strike** | One round of feedback. After 5 the hook gives up and tells the operator. Counted per agent in `.wf/run`. |
 | **sync** | Rebasing the branch onto the forge's `main` (`forge dev sync`), so it is not an outdated branch. |
 | **outdated branch** | A PR branch that is behind `main`. The forge refuses to merge it. |
 | **`ci-fast`** | `make ci-fast`: lint and the fast tests. Run by the developer before every commit and by the hook. |
@@ -63,19 +64,21 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **force-merge** | A merge by `operator` that overrides the checks. The only way class C lands. |
 | **land / `land.sh`** | The operator tool that puts files into `sample-app` through a PR and a force-merge. |
 | **protected files** | Class C paths. Only `operator`'s force-merge can merge a PR that touches them. |
-| **`refs/wf/main`** | A local copy of the forge's `main`, refreshed by sync. The reviewer diffs against it. |
+| **`refs/wf/main`** | A local copy of the forge's `main`, refreshed by sync; the hook rebases onto it. |
 
 ## Agent environment
 
 | Term | Meaning |
 |---|---|
-| **restricted zone** | Where agents live: own worktree, sandbox, no forge access. Agents only compute. |
+| **restricted zone / agent zone** | Where agents live: file tools only (no shell, no git, no network), reading and writing allowed only on the agent classes' paths (A and B), everything else closed. Agents only compute. |
+| **agent classes** | `agents.classes` in `wf.yml` (A and B): the risk classes whose paths agents may read and change. |
+| **allow-list** | The permission rules in `.claude/settings.json` that open the agent classes' paths and nothing else; with `permissionMode: dontAsk` the rest is refused without a prompt. |
 | **worktree** | A second working folder of the same git repository. Each subagent gets one under `.claude/worktrees/`. |
 | **`isolation: worktree`** | The field in an agent file that makes Claude Code give the subagent its own worktree. |
-| **sandbox** | Claude Code's operating-system restriction on an agent's shell commands: no network, protected paths unreadable or read-only. |
+| **sandbox** | Claude Code's operating-system restriction on shell commands. Agents have no shell, so here it restricts the operator's own shell in the main session. |
 | **jail** | `wf/hooks/jail.sh`: a second restriction (bubblewrap) around `make ci-fast` when the hook runs it, because hooks are not sandboxed. |
 | **access token** | A secret that lets a script use the forge API. Kept in `.wf/run`, never shown, never given to agents. (Not an LLM token.) |
-| **native** | Using only Claude Code's built-in features (Agent tool, subagents, worktrees, hooks, sandbox) with no orchestration code of our own. |
+| **native** | Using only Claude Code's built-in features (Agent tool, subagents, worktrees, hooks, permissions) with no orchestration code of our own. |
 
 ## Measurement
 

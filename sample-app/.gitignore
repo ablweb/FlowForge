@@ -3,3 +3,4 @@ __pycache__/
 .coverage
 dist/
 .claude/worktrees/
+.claude/wf/

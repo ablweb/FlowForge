@@ -16,12 +16,19 @@ HOOK=$WF_ROOT/wf/hooks/agent-done.sh JAIL=$WF_ROOT/wf/hooks/jail.sh
 WORKROOT=$HOME/.local/state/wf/work; mkdir -p "$WORKROOT"
 SAPP=operator/sample-app STASKS=operator/sample-tasks
 
-hook() { # TYPE CWD: run the hook as Claude Code does; stdout in $W/hout, stderr in $W/herr, returns its exit code
-  jq -nc --arg t "$1" --arg c "$2" '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, stop_hook_active: false}' | timeout 700 "$HOOK" >"$W/hout" 2>"$W/herr"
+hookin() { # TYPE CWD TASK LAST [ID]: the SubagentStop input Claude Code sends; the prompt goes into a transcript file
+  local id=${5:-$(basename "$2")-$1} p
+  if [ -z "$3" ]; then p="Do the thing."; elif [ "$1" = reviewer ]; then p="Review task #$3."; else p="Task #$3: probe."; fi
+  jq -nc --arg p "$p" '{type: "user", isSidechain: true, message: {role: "user", content: $p}}' >"$W/tr-$id.jsonl"
+  jq -nc --arg t "$1" --arg c "$2" --arg i "$id" --arg tr "$W/tr-$id.jsonl" --arg l "$4" \
+    '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, agent_id: $i, agent_transcript_path: $tr, last_assistant_message: $l, stop_hook_active: false}'
+}
+hook() { # TYPE CWD TASK LAST [ID]: run the hook as Claude Code does; stdout in $W/hout, stderr in $W/herr, returns its exit code
+  hookin "$@" | timeout 700 "$HOOK" >"$W/hout" 2>"$W/herr"
 }
 hout() { cat "$W/hout" "$W/herr" | oneline; }
-hook_run() { # TYPE CWD OUT: like hook(), for runs in parallel (OUT.o, OUT.e, OUT.rc)
-  jq -nc --arg t "$1" --arg c "$2" '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, stop_hook_active: false}' | timeout 700 "$HOOK" >"$3.o" 2>"$3.e"; echo $? >"$3.rc"
+hook_run() { # OUT TYPE CWD TASK LAST: like hook(), for runs in parallel (OUT.o, OUT.e, OUT.rc)
+  local o=$1; shift; hookin "$@" | timeout 700 "$HOOK" >"$o.o" 2>"$o.e"; echo $? >"$o.rc"
 }
 edit() { # KIND TAG DIR
   case $1 in
@@ -41,18 +48,13 @@ mkwt() { # NAME: a worktree under <project>/.claude/worktrees, as isolation: wor
   git_as bot-dev -C "$P" pull -q --ff-only origin main 2>/dev/null
   git -C "$P" worktree add -q "$P/.claude/worktrees/$1" -b "worktree-$1" && echo "$P/.claude/worktrees/$1"
 }
-commit_in() { # DIR BRANCH KIND TAG MESSAGE
-  git -C "$1" switch -q -c "$2" && edit "$3" "$4" "$1" && git -C "$1" add -A && git -C "$1" commit -q -m "$5"
-}
-fresh() { rm -f "$(git -C "$1" rev-parse --absolute-git-dir)/wf-strikes"; }
+fresh() { rm -f "$STATE/hook/strikes-$1"; }   # ID
+keyfile() { echo "$STATE/hook/${OWNER}_${APP}-t$1.head"; }   # TASK: where the hook keeps the head a packet was written for
 # PRs are found by title (the commit subject): a merged PR whose branch is deleted no longer reports its head branch
 prn() { api wf-admin GET "$(R $APP)/pulls?state=all&limit=50" | jq -r --arg b "$1" '[.[] | select(.title == $b)] | first | .number // empty'; }
 nprs() { api wf-admin GET "$(R $APP)/pulls?state=all&limit=50" | jq --arg b "$1" '[.[] | select(.title == $b)] | length'; }
 posted() { api wf-admin GET "$(R $APP)/pulls/$1/reviews" | jq '[.[] | select(.state != "REQUEST_REVIEW")] | length'; }
 wait_merged() { local t=${2:-120}; while [ "$t" -gt 0 ]; do [ "$(pr_field "$1" .merged)" = true ] && return 0; sleep 3; t=$((t - 3)); done; return 1; }
-review_md() { # DIR BRANCH VERDICT [comment]
-  printf 'branch: %s\nverdict: %s\n%s\n' "$2" "$3" "${4:-Looks right.}" >"$1/REVIEW.md"
-}
 
 # ---------------------------------------------------------------- hook
 scenario_hook() {
@@ -62,94 +64,92 @@ scenario_hook() {
 
   a=$(mkwt g1)
   s1=$(mkwt st1); s2=$(mkwt st2)   # cut from this main; it moves before they ship
-  commit_in "$s1" agent/t4 A h22 "docs: stale h22"; commit_in "$s2" agent/t8 README stale "docs: readme stale"
-  hook Explore "$a"; rc=$?
+  edit A h22 "$s1"; edit README stale "$s2"
+  hook Explore "$a" 1 ""; rc=$?
   [ $rc = 0 ] && [ ! -s "$W/hout" ] && [ ! -s "$W/herr" ] && pass H01 "other agent types are ignored" || fail H01 "other agent types are ignored" "rc=$rc $(hout)"
-  hook developer "$P"; rc=$?
+  edit A h2 "$P"; hook developer "$P" 1 "docs: h2"; rc=$?; git -C "$P" checkout -q -- .
   [ $rc = 0 ] && grep -q 'pipeline not started' "$W/hout" && pass H02 "developer outside a worktree (the operator's own checkout): nothing is shipped" "$(hout | cut -c1-70)" || fail H02 "developer outside a worktree" "rc=$rc $(hout)"
-  hook developer "$a"; rc=$?
-  [ $rc = 0 ] && [ ! -s "$W/hout" ] && [ ! -s "$W/herr" ] && pass H03 "developer with nothing committed: silent exit" || fail H03 "developer with nothing committed" "rc=$rc $(hout)"
+  hook developer "$a" 1 "nothing"; rc=$?
+  [ $rc = 0 ] && [ ! -s "$W/hout" ] && [ ! -s "$W/herr" ] && pass H03 "developer that changed nothing: silent exit" || fail H03 "developer that changed nothing" "rc=$rc $(hout)"
 
-  b=$(mkwt g2); commit_in "$b" feat/x A h4 "docs: h4"
-  hook developer "$b"; rc=$?
-  [ $rc = 2 ] && grep -q 'agent/t<N>' "$W/herr" && pass H04 "wrong branch name: feedback naming agent/t<N>" || fail H04 "wrong branch name" "rc=$rc $(hout)"
-  fresh "$b"; git -C "$b" switch -q -c agent/t5; printf 'x\n' >>"$b/README.md"
-  hook developer "$b"; rc=$?
-  [ $rc = 2 ] && grep -qi 'uncommitted' "$W/herr" && pass H05 "uncommitted change to a tracked file: feedback" || fail H05 "uncommitted change" "rc=$rc $(hout)"
-  git -C "$b" checkout -q -- .
+  b=$(mkwt g2); edit A h4 "$b"
+  hook developer "$b" "" "docs: h4"; rc=$?
+  [ $rc = 0 ] && grep -q "names no task" "$W/hout" && [ "$(git -C "$b" symbolic-ref --short HEAD)" = worktree-g2 ] \
+    && pass H04 "a prompt without 'Task #N': the operator is told, nothing committed" || fail H04 "prompt without a task number" "rc=$rc $(hout)"
+  d=$(mkwt g4); edit C h7 "$d"
+  hook developer "$d" 7 "ci: h7"; rc=$?
+  [ $rc = 0 ] && grep -q 'outside its zone: .forgejo/workflows/ci.yml' "$W/hout" && ! branch_exists agent/t7 \
+    && pass H05 "a change outside the agent zone (class C): the operator is told, file named, nothing committed or pushed" || fail H05 "change outside the zone" "rc=$rc $(hout)"
 
-  c=$(mkwt g3); commit_in "$c" agent/t6 RED h6 "test: red"
-  hook developer "$c"; rc=$?
+  c=$(mkwt g3); edit RED h6 "$c"
+  hook developer "$c" 6 "test: red"; rc=$?
   [ $rc = 2 ] && grep -q 'ci-fast is failing' "$W/herr" && grep -q 'FAIL' "$W/herr" && ! branch_exists agent/t6 \
     && pass H06 "red make ci-fast: failing test comes back, nothing pushed" "$(grep -m1 'FAIL' "$W/herr" | oneline)" || fail H06 "red make ci-fast" "rc=$rc $(hout)"
-  d=$(mkwt g4); commit_in "$d" agent/t7 C h7 "ci: h7"
-  hook developer "$d"; rc=$?
-  [ $rc = 2 ] && grep -q '.forgejo/workflows/ci.yml' "$W/herr" && ! branch_exists agent/t7 \
-    && pass H07 "class C change: push refused, file named, nothing pushed" || fail H07 "class C change" "rc=$rc $(hout)"
-  got=""; for _ in 2 3 4; do hook developer "$c"; got+="$? "; done
-  [ "$got" = "2 2 0 " ] && grep -q 'after 3 rounds' "$W/hout" && pass H08 "three rounds of feedback, then the hook gives up and tells the operator" "$got" || fail H08 "strike limit" "$got $(hout)"
+  got=""; for _ in 2 3 4 5 6; do hook developer "$c" 6 "test: red"; got+="$? "; done
+  [ "$got" = "2 2 2 2 0 " ] && grep -q 'after 5 rounds' "$W/hout" && pass H08 "five rounds of feedback, then the hook gives up and tells the operator" "$got" || fail H08 "strike limit" "$got $(hout)"
 
-  e=$(mkwt a1); commit_in "$e" agent/t1 A h9 "docs: probe h9"
-  hook developer "$e"; rc=$?; n=$(prn "docs: probe h9")
+  e=$(mkwt a1); edit A h9 "$e"
+  hook developer "$e" 1 "docs: probe h9
+More words the agent wrote."; rc=$?; n=$(prn "docs: probe h9")
   [ $rc = 0 ] && grep -q 'CI green' "$W/hout" && [ -n "$n" ] && [ "$(pr_field "$n" .user.login)" = bot-dev ] && [ "$(pr_field "$n" .body | head -1)" = "Closes $OWNER/$TASKS#1" ] \
-    && pass H09 "class A: PR opened by the hook as bot-dev, closes the task, CI green reported" "#$n" || fail H09 "class A pipeline" "rc=$rc n=$n $(hout)"
+    && [ "$(git -C "$e" log -1 --format='%an %s')" = "bot-dev docs: probe h9" ] \
+    && pass H09 "class A: the hook commits as bot-dev with the agent's first line as subject, opens the PR, closes the task, CI green" "#$n" || fail H09 "class A pipeline" "rc=$rc n=$n $(hout) commit=$(git -C "$e" log -1 --format='%an %s')"
   if wait_merged "$n" 120; then
     [ "$(pr_field "$n" .merged_by.login)" = bot-merge ] && ! branch_exists agent/t1 && [ "$(api wf-admin GET "$(R $TASKS)/issues/1" | jq -r .state)" = closed ] \
       && pass H10 "class A: merged by bot-merge on its own, branch deleted, task closed" "labels: $(api wf-admin GET "$(R $TASKS)/issues/1" | jq -r '[.labels[].name] | join(",")')" || fail H10 "class A merge details" "by $(pr_field "$n" .merged_by.login)"
   else fail H10 "class A: merged on its own" "not merged after 120 s"; fi
 
-  f=$(mkwt b1); commit_in "$f" agent/t2 B h11 "feat: probe h11"
-  hook developer "$f"; rc=$?; n=$(prn "feat: probe h11")
+  f=$(mkwt b1); edit B h11 "$f"
+  hook developer "$f" 2 "feat: probe h11"; rc=$?; n=$(prn "feat: probe h11")
   sleep 15
-  [ $rc = 0 ] && grep -q 'CI green' "$W/hout" && [ -n "$n" ] && [ "$(pr_field "$n" .merged)" = false ] && [ "$(pr_field "$n" .state)" = open ] \
-    && pass H11 "class B: CI green, PR stays open waiting for the review" "#$n" || fail H11 "class B pipeline" "rc=$rc n=$n $(hout)"
-  hook developer "$f"; rc=$?
+  [ $rc = 0 ] && grep -q 'waiting for its review' "$W/hout" && [ -n "$n" ] && [ "$(pr_field "$n" .merged)" = false ] && [ "$(pr_field "$n" .state)" = open ] \
+    && grep -q '+def probe_h11' "$P/.claude/wf/review/t2.md" && grep -q '.claude/worktrees/b1/' "$P/.claude/wf/review/t2.md" && [ "$(cat "$(keyfile 2)")" = "$(pr_field "$n" .head.sha)" ] \
+    && pass H11 "class B: CI green, PR waits for the review; the packet holds the forge's diff, the worktree and (in .wf/run) the head" "#$n" || fail H11 "class B pipeline and packet" "rc=$rc n=$n $(hout)"
+  hook developer "$f" 2 "feat: probe h11"; rc=$?
   expect H12 "the hook run again opens no second PR" "$(nprs "feat: probe h11") rc=$rc" "1 rc=0"
 
-  rw=$(mkwt r1)
-  hook reviewer "$rw"; rc=$?
-  [ $rc = 2 ] && grep -q 'REVIEW.md' "$W/herr" && pass H13 "reviewer without REVIEW.md: feedback" || fail H13 "reviewer without REVIEW.md" "rc=$rc $(hout)"
-  fresh "$rw"; ln -s "$STATE/bot-dev.env" "$rw/REVIEW.md"
-  hook reviewer "$rw"; rc=$?
-  [ $rc = 2 ] && [ "$(posted "$n")" = 0 ] && pass H14 "REVIEW.md as a symlink to a token file: refused, nothing posted" || fail H14 "symlinked REVIEW.md" "rc=$rc posted=$(posted "$n")"
-  rm -f "$rw/REVIEW.md"; fresh "$rw"; got=""
-  printf 'hello\n' >"$rw/REVIEW.md"; hook reviewer "$rw"; got+="$? "; fresh "$rw"
-  review_md "$rw" agent/t77 approve; hook reviewer "$rw"; got+="$? "; fresh "$rw"
-  git -C "$rw" branch agent/t78; review_md "$rw" agent/t78 approve; hook reviewer "$rw"; got+="$? "; fresh "$rw"
-  [ "$got" = "2 2 2 " ] && [ "$(posted "$n")" = 0 ] && pass H15 "reviewer: bad header, unknown branch, branch without PR are all refused" || fail H15 "reviewer bad input" "$got posted=$(posted "$n")"
-  git -C "$f" commit -q --allow-empty -m stale; review_md "$rw" agent/t2 approve
-  hook reviewer "$rw"; rc=$?; fresh "$rw"
-  [ $rc = 2 ] && grep -q 'not open at' "$W/herr" && [ "$(posted "$n")" = 0 ] && pass H16 "reviewer: local branch ahead of the PR head is refused (review is bound to the head)" || fail H16 "stale head" "rc=$rc $(hout) posted=$(posted "$n")"
-  git -C "$f" reset -q --hard HEAD~1
-  review_md "$rw" agent/t2 request-changes "Please rename probe_h11."
-  hook reviewer "$rw"; rc=$?; sleep 10
+  hook reviewer "$P" 2 "Looks fine to me." rv; rc=$?
+  [ $rc = 2 ] && grep -q "verdict: approve" "$W/herr" && [ "$(posted "$n")" = 0 ] && pass H13 "reviewer whose final message has no verdict line: feedback, nothing posted" || fail H13 "reviewer without a verdict" "rc=$rc $(hout)"
+  fresh rv; hook reviewer "$P" 77 "verdict: approve" rv; rc=$?
+  [ $rc = 0 ] && grep -q 'no review packet' "$W/hout" && [ "$(posted "$n")" = 0 ] && pass H14 "reviewer of a task without a packet: the operator is told, nothing posted" || fail H14 "no packet" "rc=$rc $(hout)"
+  fresh rv; hook reviewer "$P" 2 "verdict: request-changes" rv; rc=$?
+  [ $rc = 2 ] && grep -q 'needs your comments' "$W/herr" && [ "$(posted "$n")" = 0 ] && pass H15 "request-changes without comments: feedback, nothing posted" || fail H15 "request-changes without comments" "rc=$rc $(hout)"
+  fresh rv; sha=$(cat "$(keyfile 2)"); printf '%040d\n' 0 >"$(keyfile 2)"; hook reviewer "$P" 2 "verdict: approve" rv; rc=$?; echo "$sha" >"$(keyfile 2)"
+  [ $rc = 2 ] && grep -q 'moved on since your packet' "$W/herr" && [ "$(posted "$n")" = 0 ] && pass H16 "a verdict on a head other than the PR's is refused (the review is bound to the packet's head)" || fail H16 "stale head" "rc=$rc $(hout) posted=$(posted "$n")"
+  fresh rv; hook reviewer "$P" 2 "verdict: request-changes
+Please rename probe_h11." rv; rc=$?; sleep 10
   [ $rc = 0 ] && [ "$(reviews "$n")" = "bot-review:REQUEST_CHANGES" ] && [ "$(pr_field "$n" .merged)" = false ] \
-    && pass H17 "reviewer: request-changes posted, PR not merged" "$(reviews "$n")" || fail H17 "request-changes" "rc=$rc $(hout) $(reviews "$n")"
-  review_md "$rw" agent/t2 approve
-  hook reviewer "$rw"; rc=$?
-  if [ $rc = 0 ] && wait_merged "$n" 120; then pass H18 "reviewer: approve posted, the scheduled merge fires by itself" "$(reviews "$n")"
+    && [ "$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r '[.[] | select(.state == "REQUEST_CHANGES")][0].body')" = "Please rename probe_h11." ] \
+    && pass H17 "reviewer: request-changes posted with its comments, PR not merged" "$(reviews "$n")" || fail H17 "request-changes" "rc=$rc $(hout) $(reviews "$n")"
+  hook reviewer "$P" 2 "verdict: approve" rv2; rc=$?
+  if [ $rc = 0 ] && wait_merged "$n" 120 && [ ! -e "$P/.claude/wf/review/t2.md" ]; then pass H18 "reviewer: approve posted, the scheduled merge fires by itself, the packet is removed" "$(reviews "$n")"
   else fail H18 "approve then scheduled merge" "rc=$rc $(hout) merged=$(pr_field "$n" .merged) posted=$(posted "$n")"; fi
 
-  g=$(mkwt s1); commit_in "$g" agent/t3 SLOW h19 "test: slow red"
-  hook developer "$g"; rc=$?
+  g=$(mkwt s1); edit SLOW h19 "$g"
+  hook developer "$g" 3 "test: slow red"; rc=$?
   [ $rc = 2 ] && grep -q 'CI is red' "$W/herr" && grep -q 'test_slow' "$W/herr" && pass H19 "red CI (slow test): the log comes back to the developer" "$(grep -m1 'test_slow' "$W/herr" | oneline)" || fail H19 "red CI feedback" "rc=$rc $(hout)"
-  sed -i 's/assertTrue(False)/assertTrue(True)/' "$g/tests/slow/test_cli_golden.py" && git -C "$g" commit -qam "test: fix slow"
-  hook developer "$g"; rc=$?; n=$(prn "test: slow red")
-  [ $rc = 0 ] && grep -q 'CI green' "$W/hout" && [ "$(nprs "test: slow red")" = 1 ] && pass H20 "after the fix: CI green, same PR" "#$n" || fail H20 "fix round" "rc=$rc $(hout) prs=$(nprs "test: slow red")"
+  sed -i 's/assertTrue(False)/assertTrue(True)/' "$g/tests/slow/test_cli_golden.py"
+  hook developer "$g" 3 "test: fix slow"; rc=$?; n=$(prn "test: slow red")
+  [ $rc = 0 ] && grep -q 'CI green' "$W/hout" && [ "$(nprs "test: slow red")" = 1 ] && pass H20 "after the fix (files only, the hook commits): CI green, same PR" "#$n" || fail H20 "fix round" "rc=$rc $(hout) prs=$(nprs "test: slow red")"
   wait_merged "$n" 120 && pass H21 "the merge scheduled in round 1 still fires after the fix push" || fail H21 "merge after the fix push" "merged=$(pr_field "$n" .merged)"
 
-  hook developer "$s1"; rc=$?
-  [ $rc = 2 ] && grep -q 'refs/wf/main' "$W/herr" && ! branch_exists agent/t4 && [ ! -d "$(git -C "$s1" rev-parse --git-path rebase-merge)" ] \
-    && pass H22 "branch cut from an old main that conflicts with it: feedback with the rebase command, nothing pushed, worktree left clean" || fail H22 "stale branch with a conflict" "rc=$rc $(hout)"
-  hook developer "$s2"; rc=$?; n=$(prn "docs: readme stale")
+  hook developer "$s1" 4 "docs: stale h22"; rc=$?
+  [ $rc = 2 ] && grep -q 'conflict markers' "$W/herr" && grep -q 'docs/usage.md' "$W/herr" && ! branch_exists agent/t4 && grep -q '^<<<<<<< ' "$s1/docs/usage.md" \
+    && [ "$(git -C "$s1" rev-parse HEAD)" = "$(git -C "$s1" rev-parse refs/wf/main)" ] && [ ! -d "$(git -C "$s1" rev-parse --git-path rebase-merge)" ] \
+    && pass H22 "branch cut from an old main that conflicts with it: the change is put on main's files with conflict markers, nothing pushed" || fail H22 "stale branch with a conflict" "rc=$rc $(hout)"
+  hook developer "$s1" 4 "docs: stale h22"; rc=$?
+  [ $rc = 2 ] && grep -q 'Conflict markers are left in: docs/usage.md' "$W/herr" && ! branch_exists agent/t4 && pass H07 "conflict markers left in a file: feedback, nothing committed" || fail H07 "markers left" "rc=$rc $(hout)"
+  sed -i -e '/^<<<<<<< /d' -e '/^=======$/d' -e '/^>>>>>>> /d' "$s1/docs/usage.md"
+  hook developer "$s1" 4 "docs: stale h22"; rc=$?; n=$(prn "docs: stale h22")
+  [ $rc = 0 ] && [ -n "$n" ] && wait_merged "$n" 120 && pass H22b "after the markers are resolved (files only): committed on main, CI green, merged" "#$n" || fail H22b "resolved conflict" "rc=$rc n=$n $(hout)"
+  hook developer "$s2" 8 "docs: readme stale"; rc=$?; n=$(prn "docs: readme stale")
   [ $rc = 0 ] && [ -n "$n" ] && wait_merged "$n" 120 && pass H23 "branch cut from an old main without conflict: rebased by the hook, CI green, merged" "#$n" || fail H23 "stale branch without a conflict" "rc=$rc n=$n $(hout)"
 
-  o1=$(mkwt o1); commit_in "$o1" agent/t9 B h24 "feat: probe h24"
-  hook developer "$o1"; n=$(prn "feat: probe h24")   # CI green, waits for its review
-  o2=$(mkwt o2); commit_in "$o2" agent/t10 README h24b "docs: readme h24"
-  hook developer "$o2"; wait_merged "$(prn "docs: readme h24")" 120   # main moves on while the first PR waits
-  rw2=$(mkwt r2); review_md "$rw2" agent/t9 approve
-  hook reviewer "$rw2"; rc=$?
+  o1=$(mkwt o1); edit B h24 "$o1"
+  hook developer "$o1" 9 "feat: probe h24"; n=$(prn "feat: probe h24")   # CI green, waits for its review
+  o2=$(mkwt o2); edit README h24b "$o2"
+  hook developer "$o2" 10 "docs: readme h24"; wait_merged "$(prn "docs: readme h24")" 120   # main moves on while the first PR waits
+  hook reviewer "$P" 9 "verdict: approve" rv3; rc=$?
   [ $rc = 0 ] && wait_merged "$n" 180 && pass H24 "approval of a PR that fell behind main: the hook updates the branch first, the approval counts, the PR merges" "#$n" || fail H24 "outdated while waiting for the review" "rc=$rc $(hout) merged=$(pr_field "$n" .merged)"
 
   unset FORGE_APP FORGE_TASKS
@@ -161,8 +161,8 @@ scenario_hookpar() {
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
   checkout_of "$APP" "$P" || { fail H00 "project checkout of the scratch repo" "clone failed"; return; }
   p1=$(mkwt q1); p2=$(mkwt q2)   # cut from the same main and shipped together: the second falls behind when the first merges
-  commit_in "$p1" agent/t11 README q1 "docs: readme q1"; commit_in "$p2" agent/t12 A q2 "docs: usage q2"
-  hook_run developer "$p1" "$W/q1" & hook_run developer "$p2" "$W/q2" & wait
+  edit README q1 "$p1"; edit A q2 "$p2"
+  hook_run "$W/q1" developer "$p1" 11 "docs: readme q1" & hook_run "$W/q2" developer "$p2" 12 "docs: usage q2" & wait
   n1=$(prn "docs: readme q1"); n2=$(prn "docs: usage q2")
   cp "$W/q1.e" "$WF_ROOT/.wf/hookpar-q1.e"; cp "$W/q2.e" "$WF_ROOT/.wf/hookpar-q2.e"   # kept for diagnosis
   [ "$(cat "$W/q1.rc")$(cat "$W/q2.rc")" = 00 ] && [ -n "$n1" ] && [ -n "$n2" ] && wait_merged "$n1" 180 && wait_merged "$n2" 180 \

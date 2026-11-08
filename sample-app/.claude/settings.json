@@ -47,11 +47,35 @@
       "Edit(/CLAUDE.md)",
       "Edit(/CODEOWNERS)",
       "Edit(/Makefile)",
-      "Edit(/scripts/**)"
+      "Edit(/scripts/**)",
+      "Read(/CLAUDE.md)",
+      "Read(/.claude/worktrees/*/CLAUDE.md)",
+      "Edit(/.claude/worktrees/*/CLAUDE.md)"
     ],
     "allow": [
-      "Read(/**)",
-      "Edit(/**)"
+      "Read(/docs/**)",
+      "Read(/tests/**)",
+      "Read(/*.md)",
+      "Read(/src/**)",
+      "Read(/.claude/worktrees/*/docs/**)",
+      "Read(/.claude/worktrees/*/tests/**)",
+      "Read(/.claude/worktrees/*/*.md)",
+      "Read(/.claude/worktrees/*/src/**)",
+      "Edit(/docs/**)",
+      "Edit(/tests/**)",
+      "Edit(/*.md)",
+      "Edit(/src/**)",
+      "Edit(/.claude/worktrees/*/docs/**)",
+      "Edit(/.claude/worktrees/*/tests/**)",
+      "Edit(/.claude/worktrees/*/*.md)",
+      "Edit(/.claude/worktrees/*/src/**)",
+      "Read(/docs)",
+      "Read(/tests)",
+      "Read(/src)",
+      "Read(/.claude/worktrees/*/docs)",
+      "Read(/.claude/worktrees/*/tests)",
+      "Read(/.claude/worktrees/*/src)",
+      "Read(/.claude/wf/review/**)"
     ]
   },
   "hooks": {

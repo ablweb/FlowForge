@@ -4,12 +4,12 @@
 # review-request edit, no comment-only review. Tokens stay in .wf/run.
 #   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | merge-now N | pr-show N
 #                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-progress|in-review|blocked | task-comment N FILE
-#   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE] | request-changes N SHA FILE
+#   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE|-] | request-changes N SHA FILE|-
 # Verbs that touch local state (push, pr-open, FILE arguments) only work inside a managed checkout (FORGE_WORK, default
 # .wf/work/*; the hook sets it to the project) and read FILE only from inside that checkout, symlinks resolved. push and
 # pr-open work on the checked out branch; push refuses a branch that changes a class C file (CI, ownership, Makefile,
 # scripts: see wf.yml): those are changed by the operator or the human, never by agents. sync rebases the branch onto the
-# forge's main (a branch cut from an older main is blocked by the outdated-branch rule); on conflicts it aborts and says so.
+# forge's main (a branch cut from an older main is blocked by the outdated-branch rule); on conflicts it aborts, says so and exits 3.
 # update-branch merges main into the branch of a PR on the forge that fell behind while it waited for its review. pr-open writes the closing keyword
 # for TASK itself. automerge (as bot-merge) schedules the squash merge for when the checks pass; call it right after a push,
 # a schedule made after CI finished never fires; the server still waits for approvals. approve and request-changes name the
@@ -50,12 +50,12 @@ ci_log() { local sha run j; num "${1:-}"; sha=$(head_of "$1") || exit 1
   [ -n "$run" ] || die "no CI run for ${sha:0:7} yet"
   for j in $(api "$U" GET "/repos/$APP/actions/runs/$run/jobs" | jq -r '.[].id'); do
     [ "$(api_raw "$U" GET "/repos/$APP/actions/jobs/$j/logs")" = 200 ] && sed 's/^[0-9T:.Z-]* //' "$BODY" | tail -n 80; done; }
-review() { # EVENT N SHA [FILE]
-  local cur f=; num "$2"; [[ ${3:-} =~ ^[0-9a-f]{40}$ ]] || die "give the full head SHA that you reviewed"
-  [ -z "${4:-}" ] || f=$(file "$4") || exit 2
+review() { # EVENT N SHA [FILE|-]: the body from FILE, or from stdin with "-"
+  local cur f b=; num "$2"; [[ ${3:-} =~ ^[0-9a-f]{40}$ ]] || die "give the full head SHA that you reviewed"
+  if [ "${4:-}" = - ]; then b=$(cat); elif [ -n "${4:-}" ]; then f=$(file "$4") || exit 2; b=$(cat "$f"); fi
   cur=$(api "$U" GET "/repos/$APP/pulls/$2" | jq -r 'select(.state == "open") | .head.sha') || exit 1
   [ "$cur" = "$3" ] || die "PR #$2 is not open at $3 (head is ${cur:-closed}): review the new head first"
-  api "$U" POST "/repos/$APP/pulls/$2/reviews" "$(jq -nc --arg e "$1" --arg c "$3" --arg b "$( [ -n "$f" ] && cat "$f" || true)" '{event: $e, commit_id: $c, body: $b}')" |
+  api "$U" POST "/repos/$APP/pulls/$2/reviews" "$(jq -nc --arg e "$1" --arg c "$3" --arg b "$b" '{event: $e, commit_id: $c, body: $b}')" |
     jq -r '"review \(.state) on #'"$2"' at \(.commit_id[0:7])"'; }
 
 case $role/$verb in
@@ -80,7 +80,7 @@ case $role/$verb in
     if git merge-base --is-ancestor refs/wf/main HEAD; then echo "up to date with main"
     elif git rebase -q refs/wf/main >/dev/null 2>&1; then echo "rebased onto main"
     else files=$(git diff --name-only --diff-filter=U | tr '\n' ' '); git rebase --abort >/dev/null 2>&1
-      die "main moved and your branch conflicts with it (${files% }). Run: git rebase refs/wf/main, resolve the conflicts, git rebase --continue. Then finish again."; fi;;
+      say "forge: main moved and the branch conflicts with it (${files% }); the rebase was undone"; exit 3; fi;;
   dev/update-branch)   # prints updated or current; the merge commit is made by the forge as bot-dev
     num "${1:-}"; code=$(api_raw "$U" POST "/repos/$APP/pulls/$1/update?style=merge")
     if [ "${code:0:1}" = 2 ]; then echo updated

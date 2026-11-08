@@ -2,9 +2,9 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built and tested (46 rows): the operator's main Claude Code session hands tasks to developer and
-reviewer subagents that work in worktrees inside a sandbox; when one finishes, a hook starts the pipeline (push, PR, CI,
-merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
+Phase 2 (native baseline) is built; its model-free checks pass (38 rows, 2026-11-08): the operator's main Claude Code session hands tasks to developer and
+reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
+top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
 
 ## Read this first
@@ -39,7 +39,7 @@ never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as
 | `wf/forgejo.sh` | up, down, status, reset, api, git (adapted from agentForge `dev-forge.sh`) |
 | `wf/bootstrap.sh` | idempotent provisioning from `wf.yml` |
 | `wf/forge` | the pipeline's forge access: fixed verbs per role (`dev`, `review`), no status, no comment-only review; called by the hook, never by an agent |
-| `wf/hooks/agent-done.sh` | SubagentStop hook: when a developer finishes it runs ci-fast (jailed), pushes, opens the PR, schedules the merge and waits for CI; when a reviewer finishes it posts the review |
+| `wf/hooks/agent-done.sh` | SubagentStop hook: when a developer finishes it commits its files, runs ci-fast (jailed), pushes, opens the PR, schedules the merge, waits for CI and writes the review packet; when a reviewer finishes it posts the verdict of its final message |
 | `wf/hooks/jail.sh` | bubblewrap jail (read-only filesystem, no network, no home) the hook runs `make ci-fast` in |
 | `wf/mount.sh` | gives an existing git project the workflow: `wf/mount.sh PROJECT_DIR OWNER/REPO` (template copied in, machine values in the uncommitted `.claude/settings.local.json`) |
 | `wf/land.sh` | operator tool: lands class C files (CI, ownership, Makefile, `.claude/`) through a PR and a force-merge |

@@ -2,7 +2,7 @@
 """Read wf/wf.yml for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | codeowners | protected <class>... | classify [path...]
-       | claude-project
+       | outside [path...] | claude-project
 """
 import json
 import os
@@ -60,6 +60,12 @@ def classify(paths):
     return [f"{max((c for c, rx in rules if rx.match(p)), default='-')} {p}" for p in paths]
 
 
+def outside(paths):
+    """The paths an agent may not change: the highest class that matches is not one of the agent classes."""
+    zone = set(CFG["agents"]["classes"])
+    return [line.split(" ", 1)[1] for line in classify(paths) if line.split(" ", 1)[0] not in zone]
+
+
 def class_c_paths():
     """Class C globs as plain paths (a dir for 'x/**', a file otherwise); other glob shapes are not supported here."""
     out = []
@@ -89,12 +95,33 @@ def edit_deny(paths):
     return [f"Edit(/{p}/**)" if d else f"Edit(/{p})" for p, d in paths]
 
 
+# Where a rule may match: the operator's checkout and every subagent worktree. The pipeline hook writes the review packets
+# into REVIEW_DIR (agents read them, nobody but the hook writes there).
+ROOTS = ["", ".claude/worktrees/*/"]
+REVIEW_DIR = ".claude/wf/review"
+
+
+def zone_rules():
+    """The agent zone as (allow, deny) permission rules: Read and Edit of the agent classes' globs only, in both roots.
+    A directory glob 'x/**' also allows reading 'x' itself (Glob and Grep check the directory they search). Class C paths that
+    an allowed glob also matches are denied by name, since deny wins over allow."""
+    globs = [g for c in CFG["agents"]["classes"] for g in CFG["risk"][c]["paths"]]
+    allowed = [re.compile(glob_to_regex(g)) for g in globs]
+    allow = [f"{t}(/{r}{g})" for t in ("Read", "Edit") for r in ROOTS for g in globs]
+    allow += [f"Read(/{r}{g[:-3]})" for r in ROOTS for g in globs if g.endswith("/**")]
+    allow += [f"Read(/{REVIEW_DIR}/**)"]
+    overlap = [(p, d) for p, d in class_c_paths() if any(rx.match(f"{p}/x" if d else p) for rx in allowed)]
+    deny = [f"{t}(/{r}{p}/**)" if d else f"{t}(/{r}{p})" for t in ("Read", "Edit") for r in ROOTS for p, d in overlap]
+    return allow, deny
+
+
 def claude_project():
-    """The mounted project settings (sample-app/.claude/settings.json). Agents work in a restricted zone: Bash in the
-    sandbox (no network, nothing that holds a secret readable, class C read-only), file tools denied the same paths, and the
-    SubagentStop hook that starts the pipeline when a subagent finishes. It holds no machine path."""
+    """The mounted project settings (sample-app/.claude/settings.json). Agents work in a restricted zone: file tools only,
+    allowed on the agent classes' paths and nothing else (zone_rules); the sandbox restricts the operator's own shell; and the
+    SubagentStop hook starts the pipeline when a subagent finishes. It holds no machine path."""
     a = CFG["agents"]
     entries = class_c_entries()
+    allow, deny = zone_rules()
     # only what exists in the template: for a missing path the sandbox would leave an empty placeholder in the checkout
     mounts = [p for p, _ in entries if (HERE.parent / "sample-app" / p).exists()]
     # no machine path in a committed file: WF_HOME (the workflow package) comes from .claude/settings.local.json, written by wf/mount.sh
@@ -108,7 +135,7 @@ def claude_project():
             "filesystem": {"denyRead": ["/"], "allowRead": ["."] + a["readable_system"], "denyWrite": mounts},   # closed everywhere, open: the project (".") and the system runtime
             "network": {"allowedDomains": []},
         },
-        "permissions": {"deny": edit_deny(entries), "allow": ["Read(/**)", "Edit(/**)"]},   # inside the project only; an agent (permissionMode dontAsk) gets nothing else
+        "permissions": {"deny": list(dict.fromkeys(edit_deny(entries) + deny)), "allow": allow},   # an agent (permissionMode dontAsk) gets nothing else
         "hooks": {"SubagentStop": [{"hooks": [hook]}]},
     }
     return json.dumps(settings, indent=2)
@@ -131,6 +158,9 @@ def main(argv):
         print(claude_project())
     elif cmd == "classify":
         print("\n".join(classify(argv[2:] or sys.stdin.read().splitlines())))
+    elif cmd == "outside":
+        for p in outside(argv[2:] or sys.stdin.read().splitlines()):
+            print(p)
     else:
         sys.exit(__doc__)
 

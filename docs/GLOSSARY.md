@@ -9,6 +9,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **wf** | Short name of this project, "workflow". Prefix of its containers (`forge-wf-*`) and its folder `wf/`. |
 | **workflow** | The whole chain from a task to a merged change: task, agent, pipeline, review, merge. |
+| **mount / `mount.sh`** | Giving an existing project the workflow: the template files are copied in, and the machine-specific values go into `.claude/settings.local.json`. |
+| **`WF_HOME`** | Environment variable naming the workflow package (this repository) on the operator's machine; the committed settings find the hook through it. Set by `mount.sh` in the uncommitted local settings. |
 | **template** | The files and settings that give an existing project the workflow. Today it is `sample-app/` (the `.claude/` folder, `CLAUDE.md`, `CODEOWNERS`, CI file). |
 | **stack** | The local services the workflow runs on: Forgejo, its runner, Mailpit, the webhook receiver. |
 | **T1 / T2** | The two benchmark tests of the agents. T1 = scripted launcher (first attempt, superseded): one session per agent, started by a script. T2 = native baseline (current): subagents. In both the operator is this session and is not measured. Data: `docs/data/benchmarks.xml`. |

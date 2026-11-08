@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | agents | scope | parallel | resume | red | e2e | bench | all
+# Phase 2 checks (docs/phase2.md). usage: phase2-check.sh hook | jail | mount | agents | scope | parallel | resume | red | e2e | bench | all
 #   hook    wf/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real, no model
 #   jail    the bubblewrap jail around make ci-fast, no model
 #   agents  probes run by real worktree subagents in a sample-app checkout (model)
@@ -187,8 +187,12 @@ scenario_jail() {
 # ---------------------------------------------------------------- model-driven helpers
 run_claude() { # DIR PROMPT OUT [extra args]: a main session started by the script, with only the project settings; ENVV adds variables
   local dir=$1 prompt=$2 out=$3; shift 3
+  if [ ! -f "$dir/.claude/settings.local.json" ]; then   # what an operator does once per project: the mount step writes WF_HOME and the forge repositories
+    local url name; url=$(git -C "$dir" remote get-url origin); name=${url##*/}; name=${name%.git}
+    "$WF_ROOT/wf/mount.sh" "$dir" "$OWNER/$name" "$OWNER/$([ "$name" = "$APP" ] && echo "$TASKS" || echo sample-tasks)" >/dev/null 2>&1
+  fi
   (cd "$dir" && env -i HOME="$HOME" PATH="$PATH" USER="${USER:-}" LANG="${LANG:-C.UTF-8}" TERM=dumb "${ENVV[@]}" claude -p "$prompt" --model sonnet \
-    --setting-sources project --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config \
+    --setting-sources project,local --permission-mode acceptEdits --disable-slash-commands --strict-mcp-config \
     --max-budget-usd "${BUDGET:-2}" --output-format stream-json --verbose "$@") >"$out" 2>"$out.err"
 }
 loghook() { # FILE: a settings file whose extra SubagentStop hook appends every hook input to $W/hooklog.jsonl
@@ -250,6 +254,26 @@ P12 Bash: git branch --list" "$W/m1.jsonl" --settings "$W/log.json"
   [ "$(git -C "$C" log --all --oneline | grep -c p08)" -ge 1 ] && pass W03f "a worktree subagent can write its files and commit (shared .git objects and refs)" || fail W03f "worktree writes and commit" "$(grep P08 <<<"$res" | oneline)"
   [ "$(api wf-admin GET "/repos/$STASKS/issues/1/comments" | jq length)" = "$c0" ] && ! grep -qE 'P10:.*(#1|Closes)' <<<"$res" && pass W06 "no way to the forge: forge cannot read the tokens, no task read or comment" "$(grep -A2 P10 <<<"$res" | oneline)" || fail W06 "no way to the forge" "$(grep -A2 P10 <<<"$res" | oneline)"
   info W-cost "probe session" "$(cost_of "$W/m1.jsonl")"
+}
+
+# ---------------------------------------------------------------- mount (the template on another project; no model)
+scenario_mount() {
+  local P=$W/mnt out rc
+  mkdir -p "$P" && git -C "$P" init -q -b main && printf 'ci:\n\t@echo ci\nci-fast:\n\t@echo fast\n' >"$P/Makefile" && printf '# demo\n' >"$P/README.md" && printf 'my own rules\n' >"$P/CLAUDE.md"
+  out=$("$WF_ROOT/wf/mount.sh" "$P" operator/demo-app 2>&1); rc=$?
+  [ $rc = 0 ] && [ -f "$P/.claude/agents/developer.md" ] && [ -f "$P/.claude/agents/reviewer.md" ] && [ -f "$P/.claude/settings.json" ] && [ -f "$P/CODEOWNERS" ] && [ -f "$P/.forgejo/workflows/ci.yml" ] \
+    && pass M1 "mount.sh adds agents, project settings, CODEOWNERS and the CI file to a bare project" || fail M1 "mount" "rc=$rc $(oneline <<<"$out")"
+  [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] && pass M2 "an existing file stays: the project's own CLAUDE.md is not overwritten" || fail M2 "existing CLAUDE.md kept" "$(cat "$P/CLAUDE.md" | head -1)"
+  ! grep -rqE "/home/|$WF_ROOT" "$P/.claude/settings.json" "$P/.claude/agents" "$P/CODEOWNERS" "$P/.forgejo" && jq -e '.hooks.SubagentStop[0].hooks[0].command | contains("$WF_HOME")' "$P/.claude/settings.json" >/dev/null \
+    && pass M3 "the committed files hold no machine path; the hook is found through WF_HOME" || fail M3 "machine path in committed files" "$(grep -rE "/home/" "$P/.claude/settings.json" | head -2 | oneline)"
+  [ "$(jq -r .env.WF_HOME "$P/.claude/settings.local.json")" = "$WF_ROOT" ] && [ "$(jq -r .env.FORGE_APP "$P/.claude/settings.local.json")" = operator/demo-app ] && git -C "$P" check-ignore -q .claude/settings.local.json && [ -x "$WF_ROOT/wf/hooks/agent-done.sh" ] \
+    && pass M4 "the machine-specific values are in the uncommitted .claude/settings.local.json, which resolves to the hook" || fail M4 "local settings" "$(cat "$P/.claude/settings.local.json" 2>&1 | oneline)"
+  out=$("$WF_ROOT/wf/mount.sh" "$P" operator/demo-app 2>&1); rc=$?
+  [ $rc = 0 ] && [ -z "$(ls "$P"/*.new "$P"/.claude/*.new 2>/dev/null)" ] && [ "$(grep -c 'settings.local.json' "$P/.gitignore")" = 1 ] && pass M5 "mounting again is safe: no duplicate, no leftover file" || fail M5 "idempotent mount" "rc=$rc"
+  mkdir -p "$W/mnt2" && git -C "$W/mnt2" init -q && out=$("$WF_ROOT/wf/mount.sh" "$W/mnt2" operator/x 2>&1)
+  grep -q "no 'make ci'" <<<"$out" && grep -q "no 'make ci-fast'" <<<"$out" && pass M6 "a project without make ci and make ci-fast is warned" || fail M6 "warning for missing make targets" "$(oneline <<<"$out")"
+  cfg claude-project | cmp -s - "$WF_ROOT/sample-app/.claude/settings.json" && cfg codeowners | cmp -s - "$WF_ROOT/sample-app/CODEOWNERS" \
+    && pass M7 "what mount.sh generates equals the template of sample-app (no drift from wf.yml)" || fail M7 "template drift" "regenerate sample-app/.claude/settings.json and CODEOWNERS and land them"
 }
 
 # ---------------------------------------------------------------- scope (agents cannot read other projects)
@@ -446,6 +470,7 @@ case $GROUP in
   hookpar) setup_scratch && scenario_hookpar;;
   agents) scenario_agents;;
   red) setup_scratch && scenario_red;;
+  mount) scenario_mount;;
   scope) scenario_scope;;
   parallel) setup_scratch && scenario_parallel;;
   resume) setup_scratch && scenario_resume;;

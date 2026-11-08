@@ -83,3 +83,4 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 33 | In scope: the CI/CD pipeline integrated with Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, automated Structurizr DSL, minimal/full packages, a GitHub host, containers for agents. | user decision |
 | 34 | Keep it simple and lean; no new mechanism without a measured need. | user decision |
 | 35 | Docs use only terms defined in the glossary; a new term is added there first. | review of docs |
+| 36 | A committed file holds no machine path: the hook is found through `WF_HOME`, set with the forge repository names in the uncommitted `.claude/settings.local.json`. | `mount.sh`, `cfg.py` |

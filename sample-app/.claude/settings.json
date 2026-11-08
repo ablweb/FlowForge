@@ -60,7 +60,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/home/abel/Projects/agentForge/wf/hooks/agent-done.sh",
+            "command": "[ -x \"$WF_HOME/wf/hooks/agent-done.sh\" ] && exec \"$WF_HOME/wf/hooks/agent-done.sh\" || echo '{\"systemMessage\": \"pipeline not started: WF_HOME is not set, run wf/mount.sh\"}'",
             "timeout": 900
           }
         ]

@@ -44,6 +44,7 @@ operator ─▶ main session ─▶ reviewer subagent ─ REVIEW.md ────
 | `forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `merge-now`, `pr-behind`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the pipeline hook only, never by an agent. |
 | `hooks/agent-done.sh` | The pipeline hook (see [GLOSSARY](GLOSSARY.md)): runs when a subagent finishes. |
 | `hooks/jail.sh` | Runs a command in a bubblewrap jail: read-only filesystem, writable worktree, no network, no home folder. |
+| `mount.sh` | Gives an existing git project the workflow: copies the template (agents, settings, `CODEOWNERS`, CI file, `CLAUDE.md`; nothing is overwritten) and writes `WF_HOME` and the forge repository names into the project's uncommitted `.claude/settings.local.json`. Files only: putting the project on the forge with the protection rules is not automated yet. |
 | `land.sh` | Operator tool: puts class C files into `sample-app` through a PR and a force-merge. |
 | `env-check.sh` | Regression of the stack and the forge rules. |
 | `phase2-check.sh` | Checks of the agent zone and pipeline (`hook`, `jail`, `agents`, `red`, `e2e`) and the benchmark (`bench`). |
@@ -91,7 +92,8 @@ Entry points in the root `Makefile`: `image`, `up`, `down`, `bootstrap`, `seed`,
 | | `sandbox.filesystem.denyWrite` | class C paths of the main checkout |
 | | `permissions.allow` | `Read` and `Edit` inside the project only |
 | | `permissions.deny` | `Edit` on class C paths |
-| | `hooks.SubagentStop` | `wf/hooks/agent-done.sh`, timeout 900 s |
+| | `hooks.SubagentStop` | `$WF_HOME/wf/hooks/agent-done.sh`, timeout 900 s; a missing `WF_HOME` prints a message to the operator |
+| `.claude/settings.local.json` (not committed, written by `mount.sh`) | `env` | `WF_HOME` (this package), `FORGE_APP`, `FORGE_TASKS` |
 | Session flags used by the benchmark | `-p`, `--model sonnet`, `--setting-sources project`, `--permission-mode acceptEdits`, `--disable-slash-commands`, `--strict-mcp-config`, `--max-budget-usd`, `--output-format stream-json` | one session per task started by the check script (the test driver); the workflow itself is used from the Claude Code app; the first test also used `--agent`, `--tools`, `--append-system-prompt`, `--settings <host file>` and `env -i` |
 | Available, not used | agent-file fields `permissionMode`, `maxTurns`, `skills`, `mcpServers`, `memory`, `background`, `omitClaudeMd`, `hooks`, `autoCompactWindow`, `initialPrompt`; settings `agent`, `claudeMdExcludes` | |
 

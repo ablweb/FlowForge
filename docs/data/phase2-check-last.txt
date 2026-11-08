@@ -74,3 +74,6 @@ Gap rows: G1 to G7 (G6 and G7 are information; G7 is a known limit). Earlier row
 After the gap fixes the hook group (25 rows), env-check (75 rows), agents (10 rows) and e2e (3 rows) were rerun on the final code: all passed.
 
 Scope group rerun 2026-11-07 after the allow-list change (allow-list, dontAsk, one real-task run E01 to E03 passed again); nothing else was rerun.
+
+Mount (2026-11-07, group `mount`, no model): M1 to M7 pass (template added, existing files kept, no machine path in committed files, local settings, safe to repeat, missing make targets warned, no drift from wf.yml).
+Whole workflow once through the mount step (group `e2e`): E01 to E03 pass.

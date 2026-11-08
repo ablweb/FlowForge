@@ -41,6 +41,7 @@ never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as
 | `wf/forge` | the pipeline's forge access: fixed verbs per role (`dev`, `review`), no status, no comment-only review; called by the hook, never by an agent |
 | `wf/hooks/agent-done.sh` | SubagentStop hook: when a developer finishes it runs ci-fast (jailed), pushes, opens the PR, schedules the merge and waits for CI; when a reviewer finishes it posts the review |
 | `wf/hooks/jail.sh` | bubblewrap jail (read-only filesystem, no network, no home) the hook runs `make ci-fast` in |
+| `wf/mount.sh` | gives an existing git project the workflow: `wf/mount.sh PROJECT_DIR OWNER/REPO` (template copied in, machine values in the uncommitted `.claude/settings.local.json`) |
 | `wf/land.sh` | operator tool: lands class C files (CI, ownership, Makefile, `.claude/`) through a PR and a force-merge |
 | `wf/seed-tasks.sh`, `wf/tasks/` | six benchmark tasks as issues of `sample-tasks` |
 | `wf/receiver.py` | webhook stub (Discord-shaped payloads), log in `.wf/run/receiver/receiver.jsonl` |

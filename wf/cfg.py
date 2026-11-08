@@ -92,12 +92,15 @@ def edit_deny(paths):
 def claude_project():
     """The mounted project settings (sample-app/.claude/settings.json). Agents work in a restricted zone: Bash in the
     sandbox (no network, nothing that holds a secret readable, class C read-only), file tools denied the same paths, and the
-    SubagentStop hook that starts the pipeline when a subagent finishes. Paths that must be absolute are those of this repo."""
-    root, a = str(HERE.parent), CFG["agents"]
+    SubagentStop hook that starts the pipeline when a subagent finishes. It holds no machine path."""
+    a = CFG["agents"]
     entries = class_c_entries()
     # only what exists in the template: for a missing path the sandbox would leave an empty placeholder in the checkout
     mounts = [p for p, _ in entries if (HERE.parent / "sample-app" / p).exists()]
-    hook = {"type": "command", "command": f"{root}/wf/hooks/agent-done.sh", "timeout": 900}
+    # no machine path in a committed file: WF_HOME (the workflow package) comes from .claude/settings.local.json, written by wf/mount.sh
+    # (a missing WF_HOME is the operator's problem: say so to the operator and let the agent stop, never feed it back to the agent)
+    cmd = '[ -x "$WF_HOME/wf/hooks/agent-done.sh" ] && exec "$WF_HOME/wf/hooks/agent-done.sh" || echo \'{"systemMessage": "pipeline not started: WF_HOME is not set, run wf/mount.sh"}\''
+    hook = {"type": "command", "command": cmd, "timeout": 900}
     settings = {
         "autoMemoryEnabled": False,
         "sandbox": {

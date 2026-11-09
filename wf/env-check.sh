@@ -120,10 +120,8 @@ static_checks() {
 
   s=$(podman run --rm -v "$W/ci:/work:Z" -w /work "$RUNNER_IMAGE" forgejo-runner validate --directory . 2>&1); [ $? -eq 0 ] && pass E13 "forgejo-runner validate accepts the workflow" "$(oneline <<<"$s")" || fail E13 "forgejo-runner validate accepts the workflow" "$(oneline <<<"$s")"
 
-  git -C "$W/ci" init -q -b main && git -C "$W/ci" add -A && git -C "$W/ci" -c user.name=x -c user.email=x@x commit -qm x
-  s=$(podman run --rm --user 0:0 -v "$STATE/podman.sock:/var/run/docker.sock" -e DOCKER_HOST=unix:///var/run/docker.sock -v "$W/ci:/work:Z" -w /work \
-      "$RUNNER_IMAGE" forgejo-runner exec --event pull_request --workflows .forgejo/workflows/ci.yml --job ci --network host --container-daemon-socket - 2>&1)
-  grep -q 'Job succeeded' <<<"$s" && pass E14 "forgejo-runner exec runs the workflow locally" "job succeeded" || fail E14 "forgejo-runner exec runs the workflow locally" "$(tail -2 <<<"$s" | oneline)"
+  # (no E14: forgejo-runner exec ran the workflow locally while the CI file used actions/checkout, which copies the local files;
+  # the CI file now checks out from the forge, which exec has not. The CI runs on the forge in every pipeline check.)
 
   id=$(api wf-admin GET "$(R sample-app)/hooks" | jq -r '[.[] | select(.config.url == "http://receiver:9000/app")][0].id // empty')
   [ -n "$id" ] && api wf-admin POST "$(R sample-app)/hooks/$id/tests" '{}' >/dev/null
@@ -348,6 +346,7 @@ if [ -n "${ONLY:-}" ]; then   # debugging: ONLY="scenario_force_merge scenario_c
   [ "$FAILS" -eq 0 ]
   exit
 fi
+[ "$(cfg get notify)" = true ] || { say "env-check checks the notifications too: set notify: true in wf/wf.yml (then forgejo.sh down, up)"; exit 2; }
 static_checks
 if [ "$MODE" != quick ]; then
   if setup_scratch; then

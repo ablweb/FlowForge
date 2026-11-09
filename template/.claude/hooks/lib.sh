@@ -20,7 +20,7 @@ hdr() { printf '%s/%s.hdr' "$STATE" "$1"; }
 # api_raw USER METHOD PATH [JSON|-]: prints the HTTP status, body goes to $BODY. "-" reads the JSON from stdin.
 api_raw() {
   local user=$1 method=$2 path=$3 data=${4:-}
-  local args=(-sS -o "$BODY" -w '%{http_code}' -X "$method" -H "@$(hdr "$user")")
+  local args=(-sS --max-time 30 -o "$BODY" -w '%{http_code}' -X "$method" -H "@$(hdr "$user")")   # a hung forge must not hang a hook
   if [ "$data" = "-" ]; then args+=(-H 'Content-Type: application/json' --data-binary @-)
   elif [ -n "$data" ]; then args+=(-H 'Content-Type: application/json' -d "$data"); fi
   curl "${args[@]}" "$BASE/api/v1$path" || echo 000

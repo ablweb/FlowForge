@@ -109,10 +109,12 @@ provision_repo() { # NAME PROFILE [SEED ARGS...]: create/refresh one repo from a
       api wf-admin POST "/repos/$owner/$name/milestones" "$(jq -n --arg t "$m" '{title: $t}')" >/dev/null
   done
 
-  jqc ".repos[\"$prof\"].webhooks // [] | .[] | @base64" | while read -r hook; do
-    hook=$(base64 -d <<<"$hook")
-    ensure_hook "$owner" "$name" "http://receiver:9000$(jq -r .path <<<"$hook")" "$(jq -c .events <<<"$hook")" "$(jq -r '.type // "discord"' <<<"$hook")"
-  done
+  if [ "$(cfg get notify)" = true ]; then   # (an `&&` list here would make the function return 1 when notify is false)
+    jqc ".repos[\"$prof\"].webhooks // [] | .[] | @base64" | while read -r hook; do
+      hook=$(base64 -d <<<"$hook")
+      ensure_hook "$owner" "$name" "http://receiver:9000$(jq -r .path <<<"$hook")" "$(jq -c .events <<<"$hook")" "$(jq -r '.type // "discord"' <<<"$hook")"
+    done
+  fi
 }
 
 bootstrap_all() {

@@ -31,7 +31,7 @@ ci_file() { # the template's CI file with the project's image and full check
     '$t | sub("@IMAGE@"; $i) | sub("@CI@"; $c)'
 }
 for f in "$T"/.claude/agents/*.md; do put "$f" "$proj/.claude/agents/$(basename "$f")"; done
-for f in agent-done.sh forge jail.sh lib.sh paths.py; do put "$T/.claude/hooks/$f" "$proj/.claude/hooks/$f"; done
+for f in "$T"/.claude/hooks/*; do [ -f "$f" ] && put "$f" "$proj/.claude/hooks/$(basename "$f")"; done
 put "$T/CLAUDE.md" "$proj/CLAUDE.md"   # a skeleton; the project's own CLAUDE.md stays
 [ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
 [ -e "$proj/.forgejo/workflows/ci.yml" ] && say "kept (exists): .forgejo/workflows/ci.yml" || { ci_file >"$proj/.forgejo/workflows/ci.yml"; say "added: .forgejo/workflows/ci.yml"; }

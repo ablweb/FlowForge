@@ -21,7 +21,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 6 | **Class B** (`src/**`): needs the reviewer's approval. | review request from `CODEOWNERS`, forge |
 | 7 | **Class C** (`.forgejo/**`, `.github/**`, `.claude/**`, `CLAUDE.md`, `CODEOWNERS`, `Makefile`, `scripts/**`, `.gitignore`): the operator lands it with `land.sh` (PR, green CI, force-merge). | forge protected files |
 | 8 | The highest class among a PR's changed files decides. | `cfg.py` classify, `CODEOWNERS` |
-| 9 | The operator routes by the task's `risk:` label: A developer only, B developer then reviewer, C operator. The prompt names the task: `Task #N: <title>. <body>` for the developer, `Review task #N.` for the reviewer. | operator practice; the hook stops without `Task #N` |
+| 9 | The changed paths decide the route, and the forge enforces it: a class B PR cannot merge without the reviewer's approval, a class C change is refused to agents and needs the operator's force-merge. The task's `risk:` label only predicts it; after each finish the hook tells the operator the next step. The prompt names the task: `Task #N: <title>. <body>` for the developer, `Review task #N.` for the reviewer. | forge (review requests, protected files), hook (its messages); the hook stops without `Task #N` |
 
 ## The agent zone
 
@@ -37,9 +37,10 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 15 | When a developer finishes: commit → sync onto `main` → the quick check (`ci.fast`) in the jail → push → open the PR once → schedule the merge → wait for CI (up to 600 s) → a review packet if the PR waits for its review. | hook |
+| 15 | When a developer finishes: commit → sync onto `main` → the quick check (`ci.fast`) in the jail → push → open the PR once → schedule the merge → wait for CI; the hook ends within 240 s of its start (the CI wait stops 45 s earlier, for its last round), so the developer is handed back while its cached context lasts (5 minutes); Claude Code kills a hung hook at 360 s, and every forge call has a 30 s limit → a review packet if the PR needs a review. A CI still running then is reported to the operator. | hook |
 | 16 | A red quick check, a red CI (the log included), conflict markers left in a file, or a conflict with `main` goes back to the developer as feedback. On a conflict the hook puts the change on `main`'s files with conflict markers for the developer to resolve. A CI that failed on the network, a refused push or a forge error goes to the operator instead. | hook |
-| 16b | While waiting for CI, an unapproved PR that falls behind `main` is updated; on green CI the hook merges now (the schedule is the fallback). | hook |
+| 16b | One merge mechanism: the forge's scheduled merge, set right after every push (and again after every update of the branch); it fires once CI is green and the review, if any, approves. While waiting, an unapproved PR that falls behind `main` is updated (the forge never merges an outdated branch); a PR that needs no review is watched until it is merged, one that needs a review is updated by the reviewer's approval. | hook, forge |
+| 16c | The hook's word to the operator reaches the operator's session through the agent: the hook hands it to the agent (`additionalContext`), which ends its turn with it verbatim; that last stop is let through. The marker that allows it is good for 120 s: a stale one is ignored (the pipeline runs) and one older than 5 minutes is swept. | hook |
 | 17 | After 5 feedback rounds the hook gives up and tells the operator. | hook (counter per agent in the state folder) |
 | 18 | The PR title is the first commit's subject; the body is `Closes operator/sample-tasks#N`. | forge tool |
 | 19 | The quick check in the hook (`ci.fast` of `.claude/wf.json`, e.g. `make ci-fast`) runs in the jail: read-only filesystem, no network, no home folder, the state folder hidden. | `jail.sh` |
@@ -52,7 +53,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 21 | The reviewer reads the review packet `.claude/wf/review/t<N>.md` (the forge's diff of the PR and the worktree with the branch's files), written by the hook. Its verdict is line 1 of its final message (`verdict: approve` or `verdict: request-changes`), the comments follow; request-changes needs comments. | hook |
 | 22 | A review is bound to the head the packet was written for (kept in the state folder); a moved head is refused. | hook, forge tool |
 | 23 | An approval first updates a PR that fell behind `main` (a new head would dismiss the approval). | hook |
-| 24 | After request-changes the operator passes the comments to the same developer and starts a new reviewer. | operator practice |
+| 24 | After request-changes the operator passes the comments to the same developer and starts a new reviewer. | the hook's message tells the operator; the forge blocks the merge until an approval |
 
 ## Merge (decided by the forge)
 
@@ -74,8 +75,8 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 31 | Benchmarks use the same six tasks, the same model and a freshly recreated `sample-app` and `sample-tasks`. | `phase2-check.sh bench` |
-| 32 | Benchmarks compare the agents only (the operator and the test driver are excluded); tokens come from Claude Code's usage records; cost is tokens times the model's prices (one model per comparison); touches are counted as defined in the glossary. | `docs/data/benchmarks.xml` |
+| 31 | Benchmarks use the same tasks, the same model and a freshly recreated `sample-app` and `sample-tasks`, and run through the app: one operator session in default mode hands the tasks to the agents (no `claude -p`). Task 5 (class C) is the operator's, landed without a model. | `bench.sh` |
+| 32 | Benchmarks measure every role, the operator included; tokens come from Claude Code's transcripts (each response once); cost is tokens times the model's prices (one model per comparison). | `bench.sh collect`, `docs/data/benchmarks.xml` |
 
 ## Scope and writing
 
@@ -86,4 +87,5 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 35 | Docs use only terms defined in the glossary; a new term is added there first. | review of docs |
 | 36 | The project holds the whole template and its own rules, and no machine path: the pipeline scripts in `.claude/hooks/` (the hook is found as `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`), its rules in `.claude/wf.json` (repositories, CI commands and image, risk and agent classes). Only the secrets live outside it. | `mount.sh`, `cfg.py` |
 | 37 | The rules change only through `apply.sh` (run by the operator, approved by the user): the `.claude/wf.json` change is checked (class C never an agent class), the generated files are rendered from it and landed, and the forge's protected files follow the new class C. | `apply.sh`, `cfg.py check`, deny rules (agents cannot touch `.claude/`) |
+| 37b | The template files of a mounted project (agents, pipeline scripts) change only through `upgrade.sh`: it reports what differs from `template/`, and `--apply` replaces it and lands it through `apply.sh`. `mount.sh` never overwrites. | `upgrade.sh`, `apply.sh` |
 | 38 | The project's own commands run its checks: `ci.full` in CI, `ci.fast` in the hook; nothing requires `make` or Python. | `mount.sh`, the CI file, the hook |

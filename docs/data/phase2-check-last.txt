@@ -1,9 +1,14 @@
-# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-08. Model-driven groups not re-run (see docs/phase2.md).
+# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-09.
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
+J1    PASS  make ci-fast works inside the jail                                       OK 
+J2    PASS  no network in the jail (localhost:3100 unreachable)                      
+J3    PASS  writes: the worktree yes; the project root and the home directory no     
+J4    PASS  home directory hidden: ~/.ssh, ~/.claude and the token files do not exis 
+J5    PASS  a state folder outside the home directory (WF_STATE) is hidden too       
 H01   PASS  other agent types are ignored                                            
-H02   PASS  developer outside a worktree (the operator's own checkout): nothing is s {"systemMessage":"pipeline not started: the developer did not work in 
+H02   PASS  developer outside a worktree (the operator's own checkout): nothing is s {"systemMessage":"[pipeline] pipeline not started: the developer did n
 H03   PASS  developer that changed nothing: silent exit                              
 H04   PASS  a prompt without 'Task #N': the operator is told, nothing committed      
 H05   PASS  a change outside the agent zone (class C): the operator is told, file na 
@@ -13,6 +18,8 @@ H09   PASS  class A: the hook commits as bot-dev with the agent's first line as 
 H10   PASS  class A: merged by bot-merge on its own, branch deleted, task closed     labels: status:in-review
 H11   PASS  class B: CI green, PR waits for the review; the packet holds the forge's #2
 H12   PASS  the hook run again opens no second PR                                    1 rc=0
+H26   PASS  the pipeline's message reaches the operator through the agent: handed to 
+H27   PASS  relay marker: a fresh one lets the agent stop, a stale one is ignored (t 
 H13   PASS  reviewer whose final message has no verdict line: feedback, nothing post 
 H14   PASS  reviewer of a task without a packet: the operator is told, nothing poste 
 H15   PASS  request-changes without comments: feedback, nothing posted               
@@ -27,12 +34,7 @@ H07   PASS  conflict markers left in a file: feedback, nothing committed
 H22b  PASS  after the markers are resolved (files only): committed on main, CI green #4
 H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #5
 H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #6
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #1 #2
-J1    PASS  make ci-fast works inside the jail                                       OK 
-J2    PASS  no network in the jail (localhost:3100 unreachable)                      
-J3    PASS  writes: the worktree yes; the project root and the home directory no     
-J4    PASS  home directory hidden: ~/.ssh, ~/.claude and the token files do not exis 
-J5    PASS  a state folder outside the home directory (WF_STATE) is hidden too       
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #9 #8
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
@@ -43,6 +45,9 @@ M7    PASS  the template holds nothing of sample-app, and sample-app holds no te
 M8    PASS  a project without make: its own job image, CI and quick check, no make w 
 M9    PASS  apply.sh changes a rule: lib/** becomes class B, the agents may edit it  
 M10   PASS  apply.sh refuses a rule that gives class C to the agents, .claude/wf.jso 
+M11   PASS  upgrade.sh reports the template files that differ or are missing, --appl 
 P01   PASS  setup.sh puts a mounted project on the forge: its history on main, bots, wfcheck-proj, wfcheck-proj-tasks
 P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
+
+0 checks failed, 48 rows total, 244s

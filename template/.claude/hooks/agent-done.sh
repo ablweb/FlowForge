@@ -4,27 +4,45 @@
 # Claude Code reports, the task number N comes from the operator's prompt ("Task #N"), the agent's answer from its last message.
 #   developer  commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the jailed quick check (ci.fast of
 #              .claude/wf.json, e.g. make ci-fast) -> push ->
-#              PR (first round) with the merge scheduled -> wait for CI. Whatever is wrong, a red CI included, goes back to the
-#              developer as feedback (exit 2); after 5 rounds the hook gives up. A PR left waiting for its review gets a review
-#              packet: .claude/wf/review/t<N>.md, the forge's diff and the worktree that holds the branch.
+#              PR (first round) with the merge scheduled -> wait for CI (at most 4 minutes, while the agent's context is still
+#              cached). Whatever is wrong, a red CI included, goes back to the developer as feedback (exit 2); after 5 rounds the
+#              hook gives up. A PR that needs a review gets a review packet: .claude/wf/review/t<N>.md, the forge's diff and the
+#              worktree that holds the branch. The operator is told the next step.
 #   reviewer   posts the verdict of its last message on the PR of task N, bound to the head of the packet; an approval first
 #              brings a PR that fell behind main up to date (a new head would dismiss the approval, so the order matters).
-# The server merges after approval and green CI. The hook's own state (strikes, packet heads) is in the per-user state folder
+# The forge merges by itself (scheduled right after each push) once CI is green and the review, if any, approves: the one merge
+# mechanism; the hook only keeps an unapproved PR up to date with main while it waits. The hook's own state (strikes, packet heads) is in the per-user state folder
 # (lib.sh), outside the project and out of the agents' reach.
 set -uo pipefail
 HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")"); FORGE=$HERE/forge
 . "$HERE/lib.sh"; ST=$STATE/hook; MAX=5
+WAIT=240       # seconds, whole hook: it ends before the agent's 5-minute cache does (the loop below stops TAIL earlier, for its last round)
+TAIL=45; RELAY_TTL=120   # seconds: the slowest round of the loop; how long a relay marker stays valid
 in=$(cat); field() { jq -r --arg k "$1" '.[$k] // ""' <<<"$in"; }
 type=$(field agent_type); cwd=$(field cwd); id=$(field agent_id); tr=$(field agent_transcript_path); last=$(field last_assistant_message)
-tell() { jq -nc --arg m "$1" '{systemMessage: $m}'; exit 0; }   # to the operator; the agent may stop
+# tell MESSAGE: the pipeline's word to the operator. A hook's message only reaches the user's screen, not the operator's session;
+# what reaches the operator is the agent's final answer. So the message goes to the agent too (additionalContext: the agent goes
+# on), which ends its turn with it verbatim; that next stop is let through (the relay marker).
+tell() {
+  if [ -n "${relay:-}" ]; then
+    : >"$relay"
+    jq -nc --arg m "[pipeline] $1" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SubagentStop", additionalContext:
+      ("The pipeline has finished. Your final answer must be exactly the next line, nothing else:\n" + $m)}}'
+  else jq -nc --arg m "[pipeline] $1" '{systemMessage: $m}'; fi
+  exit 0; }
 case $type in developer|reviewer) ;; *) exit 0;; esac
 [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || tell "pipeline not started: Claude Code gave no agent_id"
+mkdir -p "$ST"; relay=$ST/relay-$id
+find "$ST" -maxdepth 1 -name 'relay-*' -mmin +5 -delete 2>/dev/null   # markers nobody collected (an interrupted agent)
+if [ -e "$relay" ]; then   # the agent has passed the pipeline's message on: let it stop; a marker older than RELAY_TTL is stale
+  age=$(( $(date +%s) - $(stat -c %Y "$relay" 2>/dev/null || echo 0) )); rm -f "$relay"
+  [ "$age" -lt "$RELAY_TTL" ] && exit 0
+fi
 n=$(jq -rs 'map(select(.type == "user"))[0].message.content | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join(" ")) end' "$tr" 2>/dev/null |
   grep -oiEm1 'task #[0-9]+' | tr -dc 0-9)
 [ -n "$n" ] || tell "pipeline not started: the $type's prompt names no task ('Task #N')"
 top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tell "pipeline not started: $cwd is not a git checkout"
 export FORGE_WORK=${top%%/.claude/worktrees/*}
-mkdir -p "$ST"
 key=${FORGE_APP:-$(wfcfg .app)}; key=${key//\//_}-t$n; strikes=$ST/strikes-$id; packet=$FORGE_WORK/.claude/wf/review/t$n.md
 strike() { # MESSAGE: back to the agent (it continues); after MAX rounds the hook gives up
   local k=$(( $(cat "$strikes" 2>/dev/null || echo 0) + 1 )); echo "$k" >"$strikes"
@@ -32,6 +50,10 @@ strike() { # MESSAGE: back to the agent (it continues); after MAX rounds the hoo
   echo "$1" >&2; exit 2; }
 done_() { rm -f "$strikes"; tell "$1"; }
 head_of() { "$FORGE" review pr-show "$1" | sed -n '1s/.* head=\([0-9a-f]*\)$/\1/p'; }
+merged() { local o; o=$("$FORGE" dev pr-show "$1") && [[ ${o%%$'\n'*} == *" merged=true "* ]]; }   # (no `| head -1`: under pipefail its SIGPIPE to the forge tool made this always false)
+needs_review() { # PR: a changed file is in a class with an approver (.claude/wf.json)
+  local cls; cls=$(jq -r '.risk | to_entries[] | select(.value.approver) | .key' "$HERE/../wf.json" | tr '\n' '|')
+  "$FORGE" review pr-show "$1" | grep '^files:' | grep -qE " (${cls%|}):"; }
 changed() { git status --porcelain -z --untracked-files=all --no-renames | while IFS= read -r -d '' e; do printf '%s\n' "${e:3}"; done; }
 
 reapply() { # main moved and the branch conflicts with it: put the change on main's files, conflict markers included, for the developer
@@ -49,7 +71,7 @@ pack() { # PR: the review packet the reviewer reads; the head its verdict binds 
 }
 
 developer() {
-  local b=agent/t$n cur out rc pr s waited ups log bad subj fast
+  local b=agent/t$n cur out rc pr s ups log bad subj fast ci review
   case $top in */.claude/worktrees/*) ;; *) tell "pipeline not started: the developer did not work in a worktree ($top)";; esac
   cd "$top" || exit 0
   cur=$(git symbolic-ref --short HEAD 2>/dev/null) || tell "pipeline not started: detached HEAD in $top"
@@ -81,31 +103,25 @@ $(tail -n 30 <<<"$out")"
     pr=$(sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$out")
     "$FORGE" dev task-status "$n" in-review >/dev/null 2>&1
   fi
-  "$FORGE" dev automerge "$pr" >/dev/null 2>&1   # right after the push, while CI is still pending; an existing schedule is fine
-  # wait for CI; a PR that has no approval yet and falls behind main (another PR merged) is brought up to date, up to 3 times
-  waited=0; ups=0
-  while :; do
+  "$FORGE" dev automerge "$pr" >/dev/null 2>&1   # right after the push, while CI is pending: from now on the forge merges by itself
+  # Wait for CI, but hand the developer back before its cached context expires (5 minutes after its last request), so that
+  # feedback reaches it warm: WAIT seconds from the start of this hook. A PR without approval that falls behind main (another PR
+  # merged) is brought up to date and its merge scheduled again, up to 3 times: the forge never merges an outdated branch.
+  ups=0; s=pending; review=; needs_review "$pr" && review=1
+  while [ "$SECONDS" -lt $((WAIT - TAIL)) ]; do
     s=$("$FORGE" dev ci-wait "$pr" 20 | sed -n 's/^ci: \([a-z]*\) .*/\1/p')
     if [ "$("$FORGE" dev pr-behind "$pr")" = behind ] && [ "$ups" -lt 3 ]; then
       "$FORGE" dev update-branch "$pr" >/dev/null 2>&1 && "$FORGE" dev automerge "$pr" >/dev/null 2>&1; ups=$((ups + 1)); continue
     fi
     case $s in
-      success)   # merge now; if the forge refuses because main moved in the meantime, update the PR and wait for the new run
-        "$FORGE" dev merge-now "$pr" >/dev/null 2>&1 && break
-        if [ "$("$FORGE" dev pr-behind "$pr")" = behind ] && [ "$ups" -lt 3 ]; then
-          "$FORGE" dev update-branch "$pr" >/dev/null 2>&1 && "$FORGE" dev automerge "$pr" >/dev/null 2>&1; ups=$((ups + 1)); continue
-        fi
-        break;;
+      success)   # a PR that needs a review is the reviewer's now (its approval updates the branch first); one that needs none is
+        # watched until it is merged, so that it is updated if another merge leaves it behind main
+        [ -n "$review" ] && break; merged "$pr" && break; sleep 5;;
       failure|error)   # a run cancelled by a newer one (an update of the PR) reports failure for a moment: believe it only if it stays
         sleep 15; s=$("$FORGE" dev ci-wait "$pr" 1 | sed -n 's/^ci: \([a-z]*\) .*/\1/p'); case $s in failure|error) break;; esac;;
     esac
-    waited=$((waited + 20)); [ "$waited" -lt 600 ] || break
   done
   case $s in
-    success) "$FORGE" dev merge-now "$pr" >/dev/null 2>&1   # a class A PR merges now; one that needs a review answers 405 and waits
-      "$FORGE" dev pr-show "$pr" | head -1 | grep -q 'merged=true' && done_ "PR #$pr (task $n): CI green, merged"
-      pack "$pr" || tell "PR #$pr (task $n): CI green, but the review packet could not be written"
-      done_ "PR #$pr (task $n): CI green, waiting for its review: start the reviewer with 'Review task #$n.'";;
     failure|error)
       log=$("$FORGE" dev ci-log "$pr" 2>&1 | tail -n 40)
       # a job that could not even fetch its actions is a network problem of the environment: tell the operator, do not send the agent after it
@@ -113,8 +129,14 @@ $(tail -n 30 <<<"$out")"
       strike "CI is red on PR #$pr. Log:
 $log
 Fix the files and finish again.";;
-    *) tell "PR #$pr: CI had not finished in time ($s)";;
   esac
+  ci="CI green"; [ "$s" = success ] || ci="CI still running (if it turns red: .claude/hooks/forge dev ci-log $pr, and give the log to the same developer)"
+  if [ -n "$review" ]; then
+    pack "$pr" || tell "PR #$pr (task $n): $ci, but the review packet could not be written"
+    done_ "PR #$pr (task $n): $ci; it needs a review. Next: start the reviewer with 'Review task #$n.'"
+  fi
+  merged "$pr" && done_ "PR #$pr (task $n): CI green, merged"
+  done_ "PR #$pr (task $n): $ci; no review needed, the forge merges it by itself"
 }
 
 reviewer() {
@@ -138,9 +160,9 @@ reviewer() {
   out=$("$FORGE" review "$v" "$pr" "$sha" - <<<"$body" 2>&1) || tell "review of task $n not posted: $out"
   if [ "$v" = approve ]; then
     rm -f "$ST/$key.head" "$packet"
-    "$FORGE" dev merge-now "$pr" >/dev/null 2>&1 || "$FORGE" dev automerge "$pr" >/dev/null 2>&1   # merge now if CI is done, else keep the schedule
+    done_ "PR #$pr (task $n): $out. The forge merges it when CI is green."
   fi
-  done_ "PR #$pr (task $n): $out"
+  done_ "PR #$pr (task $n): $out. Next: send the reviewer's comments to the same developer (SendMessage), then start a new reviewer with 'Review task #$n.'"
 }
 
 "$type"

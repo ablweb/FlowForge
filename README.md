@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (45 rows, 2026-11-08): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (48 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -22,7 +22,7 @@ top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, P
 
 ```
 make image                 # build localhost/wf-tools:dev (job image)
-make up                    # Forgejo :3100, runner, Mailpit :8025, webhook stub :3101
+make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (about 10 s)
 wf/forgejo.sh down|reset  # reset deletes the volume and the state folder
@@ -41,6 +41,8 @@ git -C PROJECT_DIR add -A && git -C PROJECT_DIR commit -m "chore: mount the work
 wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on main) and operator/my-app-tasks, with the rules
 ```
 
+- When this repository's template changes (a hook fix, an agent edit), a mounted project does not follow by itself: `wf/upgrade.sh PROJECT_DIR`
+  lists what differs, `wf/upgrade.sh PROJECT_DIR --apply` replaces it and lands it (class C, like `apply.sh`).
 - Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
   `Review task #N.` to the reviewer. The tasks are issues of the tasks repository.
 - The project's rules live in `.claude/wf.json`: its repositories, its CI (job image, `ci.full`, `ci.fast`), its risk classes and
@@ -66,11 +68,13 @@ wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on m
 | `template/` | what `mount.sh` copies into a project: the agents (`.claude/agents/`), the CI file, a `CLAUDE.md` skeleton, and the pipeline in `.claude/hooks/`: `agent-done.sh` (SubagentStop hook: commits the developer's files, jailed ci-fast, push, PR, CI, review packet; posts the reviewer's verdict), `forge` (fixed verbs per role, called by the hook only), `jail.sh` (bubblewrap), `lib.sh`, `paths.py`; `mount.sh` adds the project's `.claude/wf.json`, `settings.json`, `CODEOWNERS` and its CI file |
 | `wf/zone-probe.sh` | live check of the agent zone through a developer subagent (prepare, then verify its transcript) |
 | `wf/setup.sh` | puts a mounted project on the forge (app and tasks repositories, protection from the project's class C) |
+| `wf/upgrade.sh` | brings a mounted project's agents and pipeline scripts up to date with `template/` (report, then `--apply`) |
 | `wf/apply.sh` | changes a project's rules (`.claude/wf.json`) and puts them in force: render, land, forge protection |
 | `wf/land.sh` | operator tool: lands class C files of a project (`-C DIR`, default `sample-app`) through a PR and a force-merge |
 | `wf/seed-tasks.sh`, `wf/tasks/` | six benchmark tasks as issues of `sample-tasks` |
 | `wf/receiver.py` | webhook stub (Discord-shaped payloads), log in `~/.local/state/wf/run/receiver/receiver.jsonl` |
-| `wf/phase2-check.sh` | phase 2 checks and the baseline: `hook`, `jail`, `agents`, `red`, `e2e`, `bench` (`docs/phase2.md`) |
+| `wf/phase2-check.sh` | checks without a model: `hook`, `hookpar`, `jail`, `mount`, `project` (`docs/phase2.md`) |
+| `wf/bench.sh` | the benchmark through the app: `prepare` (recreate the sample, print the operator prompt), then one operator session, then `collect` |
 | `wf/env-check.sh` | verification table; scenarios run on scratch repos, never on `sample-app` |
 | `sample-app/` | the sample project (`make ci`, `make ci-fast`), a plain project: bootstrap and `land.sh` push it with the template mounted |
 | `tasks-repo/` | initial content of `operator/sample-tasks` (README, issue template) |

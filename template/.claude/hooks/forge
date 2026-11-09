@@ -2,8 +2,8 @@
 # forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (agent-done.sh next to it), never by an
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
 # review-request edit, no comment-only review. Tokens stay in the state folder (lib.sh).
-#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | merge-now N | pr-show N
-#                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-progress|in-review|blocked | task-comment N FILE
+#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | pr-show N
+#                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-review | task-comment N FILE
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE|-] | request-changes N SHA FILE|-
 # Verbs that touch local state (push, pr-open, FILE arguments) only work inside a managed checkout (FORGE_WORK, default
 # .wf/work/*; the hook sets it to the project) and read FILE only from inside that checkout, symlinks resolved. push and
@@ -86,9 +86,6 @@ case $role/$verb in
     if [ "${code:0:1}" = 2 ]; then echo updated
     elif grep -qi 'up to date\|already' "$BODY" 2>/dev/null; then echo current
     else die "update of PR #$1 answered $code: $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; fi;;
-  dev/merge-now)   # as bot-merge: merge now if the forge allows it (CI green, approvals in); 405 means not yet. A scheduled merge can be lost when the head changes
-    num "${1:-}"; code=$(api_raw bot-merge POST "/repos/$APP/pulls/$1/merge" '{"Do":"squash","delete_branch_after_merge":true}')
-    echo "merge of PR #$1: HTTP $code $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-120)"; [ "${code:0:1}" = 2 ];;
   dev/pr-behind)   # current | behind | behind-approved, for a PR on the forge (only an unapproved PR may be updated: a new head dismisses approvals)
     num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1") || exit 1
     [ "$(jq -r .state <<<"$pr")" = open ] || { echo current; exit 0; }
@@ -109,13 +106,18 @@ case $role/$verb in
   review/pr-diff) num "${1:-}"; [ "$(api_raw "$U" GET "/repos/$APP/pulls/$1.diff")" = 200 ] && cat "$BODY" || die "no such PR";;
   dev/task-show) num "${1:-}"; api "$U" GET "/repos/$TASKS/issues/$1" | jq -r '"#\(.number) \(.state) [\([.labels[].name] | join(", "))] \(.title)\n\n\(.body)"';;
   dev/task-status)
-    num "${1:-}"; case ${2:-} in todo|in-progress|in-review|blocked) ;; *) die "status must be todo|in-progress|in-review|blocked";; esac
+    num "${1:-}"; case ${2:-} in todo|in-review) ;; *) die "status must be todo|in-review";; esac
     keep=$(api "$U" GET "/repos/$TASKS/issues/$1" | jq -c --arg s "status:$2" '[.labels[].name | select(startswith("status:") | not)] + [$s]') || exit 1
     api "$U" PUT "/repos/$TASKS/issues/$1/labels" "$(jq -nc --argjson l "$keep" '{labels: $l}')" | jq -r '"#'"$1"' labels: " + ([.[].name] | join(", "))';;
   dev/task-comment) num "${1:-}"; f=$(file "${2:-}") || exit 2; api "$U" POST "/repos/$TASKS/issues/$1/comments" "$(jq -nc --rawfile b "$f" '{body: $b}')" >/dev/null && say "commented on #$1";;
-  dev/automerge)
-    num "${1:-}"; code=$(api_raw bot-merge POST "/repos/$APP/pulls/$1/merge" '{"Do":"squash","merge_when_checks_succeed":true,"delete_branch_after_merge":true}')
-    echo "merge of PR #$1 scheduled: HTTP $code $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; [ "${code:0:1}" = 2 ];;
+  dev/automerge)   # a PR the forge is still checking (right after a push or an update) answers 405 "try again later": retry; 409 = already scheduled
+    num "${1:-}"
+    for _ in 1 2 3 4 5 6 7 8; do
+      code=$(api_raw bot-merge POST "/repos/$APP/pulls/$1/merge" '{"Do":"squash","merge_when_checks_succeed":true,"delete_branch_after_merge":true}')
+      [ "$code" = 405 ] && grep -qi 'try again later' "$BODY" 2>/dev/null || break; sleep 2
+    done
+    msg=$(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)
+    echo "merge of PR #$1 scheduled: HTTP $code $msg"; [ "${code:0:1}" = 2 ] || { [ "$code" = 409 ] && grep -qi 'already scheduled' <<<"$msg"; };;
   review/approve) review APPROVED "${1:-}" "${2:-}" "${3:-}";;
   review/request-changes) [ -n "${3:-}" ] || die "request-changes needs a comment file"; review REQUEST_CHANGES "${1:-}" "${2:-}" "$3";;
   *) die "no verb '$verb' for role $role";;

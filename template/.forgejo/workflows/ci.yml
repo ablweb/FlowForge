@@ -15,5 +15,13 @@ jobs:
     container:
       image: @IMAGE@
     steps:
-      - uses: actions/checkout@v4
+      # checkout from the forge itself, with the job's token: no action to download, so no internet and no node in the image
+      # (a workspace that already holds the files, as with forgejo-runner exec, is used as it is)
+      - name: checkout
+        run: |
+          if [ -z "$(ls -A)" ]; then
+            git init -q .
+            git -c "http.extraHeader=Authorization: token ${{ github.token }}" fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.ref }}"
+            git checkout -q FETCH_HEAD
+          fi
       - run: @CI@

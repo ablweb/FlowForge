@@ -21,7 +21,7 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | **Forgejo server** (`forge-wf-forgejo`, port 3100) | The forge: repositories, PRs, reviews, branch protection, CI trigger, API, webhooks. |
 | **Actions runner** (`forge-wf-runner`) | Runs the CI file of a PR in a fresh job container. |
 | **Job image** (`localhost/wf-tools:dev`, from `Containerfile.wf-tools`) | The container CI runs `make ci` in: Python 3.11, git, make, jq, coverage. |
-| **Mailpit** (`forge-wf-mailpit`, port 8025) | Catches the notification mails (review requests, failed runs). |
+| **Mailpit** (`forge-wf-mailpit`, port 8025) | Catches the notification mails (review requests, failed runs). Runs with `notify: true` in `wf.yml`, like the receiver and the webhooks. |
 | **Webhook receiver** (`forge-wf-receiver`, `wf/receiver.py`) | Stand-in for Discord: accepts the forge's webhook posts and logs them. |
 
 ## 2. Repositories and accounts
@@ -44,11 +44,13 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | `seed-tasks.sh`, `tasks/` | Load the six benchmark tasks as issues. |
 | `mount.sh` | Gives an existing git project the workflow, files only: copies the template in (agents, pipeline scripts, a `CLAUDE.md` skeleton; nothing is overwritten), writes the project's `.claude/wf.json` (repositories, CI image and commands from `--image`, `--ci`, `--fast`, risk and agent classes), renders the CI file once, `settings.json` and `CODEOWNERS`. |
 | `setup.sh` | Puts a mounted, committed project on the forge: its app repository (profile `app`, its history on main, protection from its own class C) and its tasks repository (profile `tasks`). Safe to rerun. |
-| `apply.sh` | Changes a project's rules: a `jq` filter on `.claude/wf.json`, checked, then `settings.json` and `CODEOWNERS` rendered, landed (`land.sh`), the forge's protected files updated, the checkout pulled. `--local` renders only. |
+| `apply.sh` | Changes a project's rules: a `jq` filter on `.claude/wf.json`, checked, then `settings.json` and `CODEOWNERS` rendered, landed (`land.sh`), the forge's protected files updated, the checkout pulled. `--local` renders only; `--file PATH` lands more files with them. |
+| `upgrade.sh` | Brings the template files of a mounted project up to date (`mount.sh` keeps what exists): reports the agents and pipeline scripts that differ from `template/`, `--apply` replaces them and lands them through `apply.sh --file`. `CLAUDE.md`, the CI file and `wf.json` are the project's own and stay. |
 | `zone-probe.sh` | Live check of the agent zone: `prepare` puts canaries outside the zone and prints the probe prompt for a developer subagent; `verify` reads its transcript and the filesystem. |
 | `land.sh` | Operator tool: puts class C files of a project (`-C DIR`; default: `sample-app` with the template mounted) on its main through a PR, green CI and a force-merge. |
 | `env-check.sh` | Regression of the stack and the forge rules. |
-| `phase2-check.sh` | Checks without a model (`hook`, `hookpar`, `jail`, `mount`, `project`); the model-driven groups (`agents`, `red`, `e2e`, `bench` …) are out of date (they use `claude -p`). |
+| `phase2-check.sh` | Checks without a model: `hook`, `hookpar`, `jail`, `mount`, `project`. |
+| `bench.sh` | The benchmark through the app: `prepare` recreates the sample and prints the operator prompt for a session in default mode; `collect` reads that session's transcripts and the forge (per task and per role, operator included). |
 
 Entry points in the root `Makefile`: `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`.
 
@@ -63,13 +65,13 @@ bootstrap and `land.sh` mount the template on it when they push it, so the forge
 | `.claude/agents/reviewer.md` | The reviewer: read-only file tools, the review packet, the verdict format. |
 | `.claude/settings.json` | Generated from `.claude/wf.json` (`mount.sh`, `apply.sh`). The agent zone (allow-list and the deny rules for class C and `.git`) and the `SubagentStop` hook. No sandbox. |
 | `.claude/hooks/agent-done.sh` | The pipeline hook (see [GLOSSARY](GLOSSARY.md)): runs when a subagent finishes. Commits the developer's changes, runs the pipeline, writes the review packet, posts the reviewer's verdict. |
-| `.claude/hooks/forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `merge-now`, `pr-behind`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the hook only, never by an agent. |
+| `.claude/hooks/forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `pr-behind`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the hook only, never by an agent. |
 | `.claude/hooks/jail.sh` | Runs a command in a bubblewrap jail: read-only filesystem, writable worktree, no network, no home folder, the state folder hidden wherever it is. |
 | `.claude/hooks/lib.sh`, `paths.py` | Token handling, API and git helpers; the risk class of a path. |
 | `.claude/wf.json` | The project's workflow rules, written once by `mount.sh` and then the project's own (class C; changed with `apply.sh`): forge address, its repositories, its CI (image, full check, quick check), its risk classes and agent classes. No secret, no machine path. |
 | `CLAUDE.md` | The project's own (kept when it exists; the template's is a skeleton to fill in): project facts every session loads, such as language, test layout, lint rules (agents cannot read `scripts/` or `Makefile`). No access rules. |
 | `CODEOWNERS` | Generated from the risk classes of `.claude/wf.json`; makes the forge request the right review. |
-| `.forgejo/workflows/ci.yml` (written once) | Rendered at mount from the template with the project's job image and full check; the project's own afterwards. |
+| `.forgejo/workflows/ci.yml` (written once) | Rendered at mount from the template with the project's job image and full check; the project's own afterwards. It checks out from the forge with `git` and the job's token (no action download, no internet, no `node` in the image). |
 | `Makefile` | The project's own; `sample-app/` offers `make ci` and `make ci-fast` (with `scripts/lint.py`), the defaults of `ci.full` and `ci.fast`. |
 | `src/`, `tests/`, `docs/`, `README.md` | The project itself (`sample-app/`: `wordtools`; `tests/slow/` runs only in CI). |
 
@@ -94,8 +96,8 @@ bootstrap and `land.sh` mount the template on it when they push it, so the forge
 | Project settings (`.claude/settings.json`, generated) | `autoMemoryEnabled` | `false` |
 | | `permissions.allow` | `Read` and `Edit` of the agent classes' globs (`src/**`, `tests/**`, `docs/**`, `*.md`), each in the checkout and in `.claude/worktrees/*/`; `Read` of those folders themselves (Glob and Grep check them) and of `.claude/wf/review/**`. Nothing else: an agent (`dontAsk`) is refused the rest, the operator is asked |
 | | `permissions.deny` | `Read` and `Edit` of every class C path and of `.git`, in the checkout and in `.claude/worktrees/*/` (inside the project reads are allowed by default, so infrastructure is closed by name) |
-| | `hooks.SubagentStop` | `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`, timeout 900 s; a missing hook prints a message to the operator |
-| Session flags used by the benchmark | `-p`, `--model sonnet`, `--setting-sources project`, `--permission-mode acceptEdits`, `--disable-slash-commands`, `--strict-mcp-config`, `--max-budget-usd`, `--output-format stream-json` | one session per task started by the check script (the test driver); the workflow itself is used from the Claude Code app; the first test also used `--agent`, `--tools`, `--append-system-prompt`, `--settings <host file>` and `env -i` |
+| | `hooks.SubagentStop` | `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`, timeout 360 s (it ends by itself within 240 s); a missing hook prints a message to the operator |
+| Session used by the benchmark | a session opened in the bench checkout from the app, default permission mode, model `claude-sonnet-5-5` | the operator's own; the agents inherit its model |
 | Available, not used | agent-file fields `maxTurns`, `skills`, `mcpServers`, `memory`, `background`, `omitClaudeMd`, `hooks`, `autoCompactWindow`, `initialPrompt`; settings `agent`, `claudeMdExcludes` | |
 
 ## 6. Data and local state

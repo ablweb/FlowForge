@@ -12,7 +12,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **mount / `mount.sh`** | Giving an existing project the workflow: the whole template is copied in, the pipeline scripts included (`.claude/hooks/`). |
 | **state folder** | `~/.local/state/wf/run` (`WF_STATE` moves it): the access tokens and the stack's and hook's runtime state, per user and outside every project. |
 | **template** | The files and settings that give an existing project the workflow. It is `template/` (the agents and the pipeline scripts under `.claude/`, the CI file, a `CLAUDE.md` skeleton); `mount.sh` adds the generated `settings.json`, `wf.json` and `CODEOWNERS`. |
-| **stack** | The local services the workflow runs on: Forgejo, its runner, Mailpit, the webhook receiver. |
+| **stack** | The local services the workflow runs on: Forgejo and its runner; with `notify: true` also Mailpit and the webhook receiver. |
 | **T1 / T2** | The two benchmark tests of the agents. T1 = scripted launcher (first attempt, superseded): one session per agent, started by a script. T2 = native baseline (current): subagents. In both the operator is this session and is not measured. Data: `docs/data/benchmarks.xml`. |
 
 ## People and roles
@@ -25,7 +25,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **developer** | Subagent that implements one task on a branch. Defined in `template/.claude/agents/developer.md`. |
 | **reviewer** | Subagent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
-| **test driver** | A main session the check script starts per task (T2), because the script has no app to type into and something must call the Agent tool. It stands in for the operator, is not part of the workflow, and is excluded from the comparison. |
+| **test driver** | A main session a check script started with `claude -p` (T1, T2), standing in for the operator. Gone: the benchmark now runs through the app (`bench.sh`). |
 | **bot accounts** | Forge accounts the pipeline uses so author, approver and merger differ: `bot-dev` (pushes, opens PRs), `bot-review` (posts reviews), `bot-merge` (merges). Agents never hold their tokens. |
 | **wf-admin** | Forge admin account used only by the scripts. |
 
@@ -41,6 +41,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **PR** | Pull request on the forge: the proposal to merge a branch into `main`. |
 | **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
 | **review packet** | `.claude/wf/review/t<N>.md`, written by the hook when a PR waits for its review: the PR, its head, the forge's diff and the worktree that holds the branch's files. Agents read it; only the hook writes it. The head it was written for is kept in the state folder. |
+| **pipeline message** | What the hook has to say to the operator (the PR, CI, the next step). Shown on the user's screen and handed to the agent, which ends its turn with it, since only an agent's final answer reaches the operator's session. |
 | **final message** | The last answer of a subagent; Claude Code hands it to the hook. The developer's first line becomes the commit subject; the reviewer's first line is its verdict. |
 | **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
 | **verdict** | `verdict: approve` or `verdict: request-changes`, line 1 of the reviewer's final message, comments after. Nothing else exists. |
@@ -66,6 +67,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **land / `land.sh`** | The operator tool that puts class C files of a project on its main through a PR and a force-merge. |
 | **project config / `.claude/wf.json`** | A project's own workflow rules: repositories, CI, risk classes, agent classes. Written by `mount.sh`, changed by `apply.sh`. |
 | **setup / `setup.sh`** | Putting a mounted project on the forge: its app and tasks repositories with the profiles' rules. |
+| **upgrade / `upgrade.sh`** | Bringing the template files of a mounted project (agents, pipeline scripts) up to date with `template/`: a report of what differs, and with `--apply` the replacement landed through `apply.sh`. |
+| **relay marker** | A file in the state folder (`relay-<agent_id>`) written when the hook hands its message to an agent; the agent's next stop finds it and passes silently. Good for 120 s: a stale one is ignored, one older than 5 minutes is swept. |
 | **apply / `apply.sh`** | Changing a project's rules: edit `.claude/wf.json`, render, land, update the forge's protection. |
 | **protected files** | Class C paths. Only `operator`'s force-merge can merge a PR that touches them. |
 | **`refs/wf/main`** | A local copy of the forge's `main`, refreshed by sync; the hook rebases onto it. |
@@ -104,7 +107,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (75 rows). |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (74 rows). |
 | **`phase2-check`** | `wf/phase2-check.sh`: checks of the agent zone and the pipeline, plus the benchmark. |
 | **row** | One line of a check table. Prefixes: `S` scenario, `T` forge tool, `H` hook, `J` jail, `W` agent zone, `R` red path, `E`/`B` end-to-end and benchmark. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |

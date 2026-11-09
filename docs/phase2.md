@@ -7,7 +7,7 @@ developer and reviewer subagents do the compute in a restricted zone. When a sub
 This is the baseline an Agent SDK dispatcher has to beat. The launcher, the orchestrator agent and agent-callable `forge`
 of an earlier attempt are gone (kept in `.wf/archive-scripted/`, local only).
 
-Built and tested: the model-free groups pass, 45 rows, 0 failed (hook, hookpar, jail, mount, project) (`docs/data/phase2-check-last.txt`, 2026-11-08, after the agents lost shell and git; the model-driven groups are out of date, see "Agents without shell or git"); the older regression `wf/env-check.sh` is still 75 rows, 0 failed.
+Built and tested: the model-free groups pass, 48 rows, 0 failed (hook, hookpar, jail, mount, project) (`docs/data/phase2-check-last.txt`, 2026-11-09, the model-driven groups were removed, see "Lean pipeline, benchmark through the app"); the older regression `wf/env-check.sh` is 74 rows, 0 failed.
 
 ## Flow
 
@@ -165,6 +165,45 @@ rule**: `wf/apply.sh DIR 'JQ-FILTER'` edits it, refuses an invalid one (class C 
 shell, and the operator's shell must reach the forge to land. Checks: `mount` M8 to M10 (a `npm` project, a rule added, a bad
 rule refused), `project` P01 to P03 (setup, a class B path added and landed, a class C path protected and denied on the forge).
 
+### Lean pipeline, benchmark through the app (2026-11-09)
+
+Issues 11 to 15 of the review. **CI wait**: the developer's hook waits for CI at most 240 s from its start, so feedback reaches the
+developer while its cached context lasts (5 minutes for a subagent; a later request rewrites it all at full price); a CI still
+running is reported to the operator with the command that shows its log. **One merge mechanism**: the forge's scheduled merge, set
+after every push and every branch update; `merge-now` is gone (the hook rows H10, H18, H21, H24, H25 pass on the schedule alone).
+**Notifications** are one switch, `notify` in `wf.yml` (Mailpit, receiver, mailer, webhooks); events the discord hook never
+delivers, the `/tasks` hook and three unused status labels are dropped. **Routing**: the changed paths decide and the forge enforces
+it; the hook's messages name the operator's next step (start the reviewer; after request-changes, send the comments to the same
+developer, then a new reviewer). **Model checks**: the `claude -p` groups of `phase2-check.sh` are removed; the benchmark is
+`wf/bench.sh`, run through one operator session in the app, operator cost included. Task 5 changed to "raise the CI timeout to 15
+minutes" (the template already has a timeout).
+
+**Benchmark run 1 (aborted, 2026-11-09)** found two blockers, both fixed before run 2. (1) The hook's messages (`systemMessage`)
+reach the user's screen, not the operator's session: the operator waited for a "pipeline message" it could not see. Claude Code
+gives a SubagentStop hook one way back, `additionalContext`, which goes to the subagent; so the hook now hands its message to the
+agent, which ends its turn with it verbatim (its final answer reaches the operator, foreground or background), and the hook lets
+that next stop through silently (row H26). One short extra request per finished agent. (2) Task 1's CI failed fetching
+`actions/checkout` from `data.forgejo.org` (the runner's network). The CI file now checks out from the forge itself with `git` and
+the job's token: no action download, no internet, and no `node` needed in a project's job image.
+
+### Fixes after the audit (2026-11-09, items 1 to 6)
+
+- **`merged()` was always false.** The hook asked `forge dev pr-show | head -1 | grep -q merged=true`; under `pipefail` the SIGPIPE
+  that `head` sent to the forge tool made the pipeline fail even when the PR was merged. Every class A finish therefore waited for the
+  whole ceiling and only then said "the forge merges it by itself" (the long hook groups of the regression, H25's 432 s, and a developer
+  held back for minutes for nothing). The check now captures the output. Hookpar went from 204 s to 37 s, and H25 now requires both hooks to report "CI green, merged".
+- **H25 (two PRs shipped together).** Both PRs turn green at the same moment, the first merge makes the second outdated, and the forge
+  drops the second's scheduled merge. After `update-branch` the hook scheduled it again, but the forge was still checking the PR and
+  answered 405 "try again later": the PR stayed open. `forge dev automerge` now retries (8 times, 2 s apart) and takes 409 "already
+  scheduled" as scheduled. A schedule made after CI has finished still never fires (Forgejo), so it has to be in place before.
+- **Relay marker** (H27): good for 120 s, ignored when older (the pipeline runs), swept after 5 minutes; an interrupted agent can no
+  longer swallow the next finish of the same agent id.
+- **Hook timing**: the CI loop stops 45 s before the 240 s ceiling (its last round is up to 45 s), the kill timeout in the generated
+  settings is 360 s, every forge call has a 30 s limit. The hook ends by itself; the timeout only kills a hung one.
+- **`developer.md`** says "the project's quick check", not `make ci-fast`.
+- **`notify: false`**: `provision_repo` returned 1 (an `&&` list as its last command); checked with a scratch repo, now 0.
+- **`wf/upgrade.sh`** (row M11): a mounted project's agents and pipeline scripts follow `template/` (report, then `--apply`, landed through `apply.sh --file`).
+
 ### Known limits (not fixed)
 
 - The zone depends on the operator's permission mode: in auto mode the subagents inherit auto and the allow-list does not apply
@@ -178,9 +217,7 @@ rule refused), `project` P01 to P03 (setup, a class B path added and landed, a c
   server refuse it.
 - A PR that is approved while its CI is still running, when `main` moves on at that moment, is outdated and stays blocked: updating it
   would dismiss the approval. Every other case is handled (see below). The operator starts a new reviewer; the hook updates before approving.
-- The runner sometimes fails to fetch `actions/checkout` (DNS refused, two jobs starting together). The hook recognises it, tells the
-  operator to re-run the CI and does not send the log to the agent.
-- Not exercised: the 900 s hook timeout, the GUI (only `claude -p` drove the runs), metrics for interactive sessions.
+- Not exercised: the 360 s kill timeout (the hook ends by itself within 240 s), metrics for interactive sessions beyond the benchmark's one run.
 
 ## Baseline (the numbers a dispatcher has to beat)
 

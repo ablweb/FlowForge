@@ -10,6 +10,7 @@ RUNNER_IMAGE=${RUNNER_IMAGE:-$(cfg get forgejo.runner_image)}
 JOB_IMAGE=${JOB_IMAGE:-$(cfg get forgejo.job_image)}
 MAILPIT_IMAGE=${MAILPIT_IMAGE:-$(cfg get forgejo.mailpit_image)}
 MAILPIT_UI=$(cfg get forgejo.mailpit_ui_port)
+NOTIFY=$(cfg get notify)   # true: Mailpit, the webhook receiver and the instance mailer run (changing it: down, then up)
 RECEIVER_PORT=$(cfg get forgejo.receiver_port)
 CAPACITY=$(cfg get forgejo.runner_capacity)
 NET=forge-wf SRV=forge-wf-forgejo RUN=forge-wf-runner MAIL=forge-wf-mailpit RCV=forge-wf-receiver VOL=forge-wf-data
@@ -43,6 +44,9 @@ start_forgejo() {
   podman network exists "$NET" || podman network create "$NET" >/dev/null
   podman volume exists "$VOL" || podman volume create "$VOL" >/dev/null
   if podman container exists "$SRV"; then podman start "$SRV" >/dev/null; return; fi
+  local mail=(-e FORGEJO__mailer__ENABLED=false)   # notify: the instance mailer sends to Mailpit (set when the container is created)
+  [ "$NOTIFY" = true ] && mail=(-e FORGEJO__service__ENABLE_NOTIFY_MAIL=true -e FORGEJO__mailer__ENABLED=true -e FORGEJO__mailer__PROTOCOL=smtp
+    -e FORGEJO__mailer__SMTP_ADDR=mailpit -e FORGEJO__mailer__SMTP_PORT=1025 -e "FORGEJO__mailer__FROM=forgejo@$EMAIL_DOMAIN")
   podman run -d --name "$SRV" --network "$NET" --network-alias forgejo -p "127.0.0.1:$PORT:3000" \
     -v "$VOL:/data" \
     -e FORGEJO__database__DB_TYPE=sqlite3 \
@@ -52,15 +56,9 @@ start_forgejo() {
     -e FORGEJO__server__DISABLE_SSH=true \
     -e FORGEJO__service__DISABLE_REGISTRATION=true \
     -e FORGEJO__service__REGISTER_EMAIL_CONFIRM=false \
-    -e FORGEJO__service__ENABLE_NOTIFY_MAIL=true \
     -e FORGEJO__actions__ENABLED=true \
     -e FORGEJO__webhook__ALLOWED_HOST_LIST=private \
-    -e FORGEJO__mailer__ENABLED=true \
-    -e FORGEJO__mailer__PROTOCOL=smtp \
-    -e FORGEJO__mailer__SMTP_ADDR=mailpit \
-    -e FORGEJO__mailer__SMTP_PORT=1025 \
-    -e "FORGEJO__mailer__FROM=forgejo@$EMAIL_DOMAIN" \
-    "$FORGEJO_IMAGE" >/dev/null
+    "${mail[@]}" "$FORGEJO_IMAGE" >/dev/null
 }
 
 # wf-admin: created through the CLI (no account exists yet), token through the API. Credentials stay in files.
@@ -110,16 +108,15 @@ cmd=${1:-}
 case "$cmd" in
   up)
     podman image exists "$JOB_IMAGE" || { say "missing $JOB_IMAGE: run 'make image' first"; exit 1; }
-    podman image exists "$MAILPIT_IMAGE" || { say "missing $MAILPIT_IMAGE: pull it once (a download)"; exit 1; }
+    [ "$NOTIFY" != true ] || podman image exists "$MAILPIT_IMAGE" || { say "missing $MAILPIT_IMAGE: pull it once (a download)"; exit 1; }
     podman_service
     podman network exists "$NET" || podman network create "$NET" >/dev/null
-    start_mailpit
-    start_receiver
+    [ "$NOTIFY" != true ] || { start_mailpit; start_receiver; }
     start_forgejo
     wait_for 90 curl -fsS "$BASE/api/healthz" || { say "forgejo did not become healthy"; exit 1; }
     ensure_admin
     runner_up
-    say "forgejo: $BASE   mailpit: http://localhost:$MAILPIT_UI   receiver log: $STATE/receiver/receiver.jsonl"
+    say "forgejo: $BASE$([ "$NOTIFY" != true ] || echo "   mailpit: http://localhost:$MAILPIT_UI   receiver log: $STATE/receiver/receiver.jsonl")"
     ;;
   down)
     podman rm -f "$RUN" "$SRV" "$MAIL" "$RCV" >/dev/null 2>&1 || true

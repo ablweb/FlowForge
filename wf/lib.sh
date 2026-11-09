@@ -12,6 +12,14 @@ HOOKS=$WF_ROOT/template/.claude/hooks   # the template's pipeline scripts: agent
 
 wait_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" >/dev/null 2>&1 && return 0; n=$((n - 1)); sleep 1; done; return 1; }
 rand_hex() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+# forge_checkout DIR OWNER/APP: makes DIR an operator checkout of the forge repository. Claude Code cuts every agent worktree from
+# origin's main after a `git fetch origin` (local HEAD only when the fetch fails), so origin must be the forge and fetchable: a
+# credential helper reads the operator's token from the state folder at fetch time (no token in the project or its .git/config).
+forge_checkout() {
+  local url=$BASE/$2.git cur; cur=$(git -C "$1" remote get-url origin 2>/dev/null) || { git -C "$1" remote add origin "$url"; cur=$url; }
+  [ "$cur" = "$url" ] || say "WARNING: origin of $1 is $cur, not the forge ($url): Claude Code cuts agent worktrees from origin's main"
+  git -C "$1" config "credential.$BASE.helper" "!f() { . '$STATE/operator.env'; echo username=\$WF_USER; echo password=\$WF_TOKEN; }; f"
+}
 # mounted_copy SRC DEST OWNER/APP OWNER/TASKS: SRC copied to DEST with the template mounted on it, as the forge holds the project
 mounted_copy() {
   cp -a "$1/." "$2/" && { [ -e "$2/.git" ] || git -C "$2" init -q -b main; } && "$WF_ROOT/wf/mount.sh" "$2" "$3" "$4" 2>/dev/null

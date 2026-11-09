@@ -125,7 +125,7 @@ def claude_project(p):
     allow, deny = zone_rules(p)
     # the pipeline lives in the project (.claude/hooks); a missing hook is the operator's problem: tell the operator, let the agent stop
     cmd = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" || echo \'{"systemMessage": "pipeline not started: .claude/hooks/agent-done.sh is missing, run wf/mount.sh"}\''
-    hook = {"type": "command", "command": cmd, "timeout": 900}
+    hook = {"type": "command", "command": cmd, "timeout": 360}   # the hook ends by itself within 240 s (WAIT in agent-done.sh); this only kills a hung one
     settings = {
         "autoMemoryEnabled": False,
         "permissions": {"deny": deny, "allow": allow},   # an agent (permissionMode dontAsk) gets nothing else

@@ -31,6 +31,7 @@ ci_file() { # the template's CI file with the project's image and full check
     '$t | sub("@IMAGE@"; $i) | sub("@CI@"; $c)'
 }
 for f in "$T"/.claude/agents/*.md; do put "$f" "$proj/.claude/agents/$(basename "$f")"; done
+mkdir -p "$proj/.claude/skills/wf-operator"; put "$T/.claude/skills/wf-operator/SKILL.md" "$proj/.claude/skills/wf-operator/SKILL.md"   # the operator's own: agents do not load skills
 for f in "$T"/.claude/hooks/*; do [ -f "$f" ] && put "$f" "$proj/.claude/hooks/$(basename "$f")"; done
 put "$T/CLAUDE.md" "$proj/CLAUDE.md"   # a skeleton; the project's own CLAUDE.md stays
 [ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }

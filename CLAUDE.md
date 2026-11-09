@@ -1,0 +1,34 @@
+# wf: the workflow template project
+
+A mountable CI/CD workflow for Claude Code projects on a local Forgejo: an operator (the main session) hands tasks to developer and
+reviewer subagents with file tools only; a SubagentStop hook runs the pipeline (commit, jailed quick check, push, PR, CI, review
+packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLOSSARY.md`, `docs/COMPONENTS.md`, `docs/RULES.md`.
+
+## How to work here
+
+- You are the Operator. Start agents with the Agent tool, never `claude -p`. Run in default permission mode, not auto.
+- Docs use only terms of `docs/GLOSSARY.md`; add a new term there first. Keep every doc number (rows, seconds) true to the last run.
+- Commit only when the user says so. Answers short. No new mechanism without a measured need.
+- Permissions live in one place (Claude Code's settings and agent files). A gap in Claude Code becomes a documented operator
+  requirement, not a second enforcement layer. Agents are never told what they may not touch: the system refuses.
+- Class C files (CI, `.claude/`, `CLAUDE.md`, `CODEOWNERS`, `Makefile`, `scripts/`, `.gitignore`) of a mounted project change through
+  `wf/land.sh` or `wf/apply.sh`, never by an agent.
+
+## Checks
+
+- `wf/env-check.sh quick` (7 s), `wf/env-check.sh` (about 3 minutes): the stack and the forge rules.
+- `wf/phase2-check.sh hook|hookpar|jail|mount|project|all` (all: about 4 minutes): the hook, the jail, mount, apply, setup, task.
+- Never run two check groups at once: they share the scratch repositories. A regression run may be cut short when the user says so.
+- Benchmark: `wf/bench.sh prepare`, one operator session in the app, `wf/bench.sh collect`. Agents only; the operator is not measured.
+  The last run (2026-11-09) is contaminated; a clean one is open.
+
+## Where things are
+
+- `wf/` stack and operator tools (`forgejo.sh up|status|down`, `bootstrap.sh`, `mount.sh`, `setup.sh`, `apply.sh`, `upgrade.sh`, `task.sh`,
+  `land.sh`); `template/` is what a project gets; `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds result tables.
+- Secrets: `~/.local/state/wf/run` (tokens, hook state). Never print them.
+- `../agentForge.old` is the paused earlier runtime: not part of this project.
+
+## Future, not started
+
+Agent SDK dispatcher, automatic review start (see GLOSSARY), a status UI, generated Structurizr DSL, a GitHub host.

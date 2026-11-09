@@ -1,6 +1,6 @@
 /*
  * C4 model (Structurizr DSL) of the CURRENT state of ~/Projects/agentForge: the `wf` workflow project,
- * as built in docs/findings.md and docs/phase2.md (revision 2 of phase 2: built, not tested yet). The old Python supervisor (`forge/`, now in
+ * as built in docs/findings.md and docs/phase2.md (phase 2, tested 2026-11-09). The old Python supervisor (`forge/`, now in
  * ../agentForge.old) is not part of it. Not modelled because it does not exist yet: a dispatcher, managed
  * settings in /etc/claude-code, a GitHub host pass, per-task model/effort choice.
  * Render: structurizr-cli export -workspace docs/architecture.dsl -format mermaid  (or Structurizr Lite)
@@ -25,7 +25,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
 
         wf = softwareSystem "wf (this repo)" "Declarative config, bootstrap, narrow forge tool, hook that starts the pipeline, landing tool and test harnesses." {
             wfyml = container "wf.yml" "Single source of truth: accounts and scopes, risk classes A/B/C, repo settings and protection, webhooks, agent model and budget, the readable system paths." "YAML" "Config"
-            cfg = container "cfg.py" "Reads wf.yml and renders: CODEOWNERS (Go regexes), protected_file_patterns, path classify, and the project settings (agent allow-list, Edit/Read denies, sandbox for the operator shell, SubagentStop hook)." "Python"
+            cfg = container "cfg.py" "Reads wf.yml and renders: CODEOWNERS (Go regexes), protected_file_patterns, path classify, and the project settings (agent allow-list, Edit/Read denies, SubagentStop hook)." "Python"
             lib = container "lib.sh" "Shared helpers (the template's .claude/hooks/lib.sh): token files in the per-user state folder (mode 700), api and git_as wrappers so no token is on a command line." "Bash"
             forgejoSh = container "forgejo.sh" "up/down/status/reset of the podman stack; api and git helpers." "Bash"
             bootstrap = container "bootstrap.sh" "Idempotent: accounts, tokens, repos, settings, protection, labels, milestones, webhooks from wf.yml. seed-tasks.sh loads wf/tasks/*.md as issues." "Bash"
@@ -80,7 +80,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
             autolayout lr
         }
 
-        container wf "WfContainers" "What is inside wf: config, tools, sandboxed agent session, tests." {
+        container wf "WfContainers" "What is inside wf: config, tools, the agent zone, tests." {
             include *
             autolayout lr
         }

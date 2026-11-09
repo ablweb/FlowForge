@@ -202,7 +202,7 @@ scenario_mount() {
   mkdir -p "$P" && git -C "$P" init -q -b main && printf 'ci:\n\t@echo ci\nci-fast:\n\t@echo fast\n' >"$P/Makefile" && printf '# demo\n' >"$P/README.md" && printf 'my own rules\n' >"$P/CLAUDE.md"
   out=$("$WF_ROOT/wf/mount.sh" "$P" operator/demo-app 2>&1); rc=$?
   [ $rc = 0 ] && [ -f "$P/.claude/agents/developer.md" ] && [ -f "$P/.claude/agents/reviewer.md" ] && [ -f "$P/.claude/settings.json" ] && [ -f "$P/CODEOWNERS" ] && [ -f "$P/.forgejo/workflows/ci.yml" ] \
-    && [ -x "$P/.claude/hooks/agent-done.sh" ] && [ -x "$P/.claude/hooks/forge" ] && [ -x "$P/.claude/hooks/jail.sh" ] && [ -f "$P/.claude/hooks/lib.sh" ] && [ -f "$P/.claude/hooks/paths.py" ] \
+    && [ -x "$P/.claude/hooks/agent-done.sh" ] && [ -x "$P/.claude/hooks/forge" ] && [ -x "$P/.claude/hooks/jail.sh" ] && [ -f "$P/.claude/hooks/lib.sh" ] && [ -f "$P/.claude/hooks/paths.py" ] && [ -f "$P/.claude/skills/wf-operator/SKILL.md" ] \
     && pass M1 "mount.sh adds agents, the pipeline scripts (.claude/hooks), project settings, CODEOWNERS and the CI file to a bare project" || fail M1 "mount" "rc=$rc $(oneline <<<"$out")"
   [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] && pass M2 "an existing file stays: the project's own CLAUDE.md is not overwritten" || fail M2 "existing CLAUDE.md kept" "$(cat "$P/CLAUDE.md" | head -1)"
   ! grep -rqE "/home/|$WF_ROOT" "$P/.claude" "$P/CODEOWNERS" "$P/.forgejo" && jq -e '.hooks.SubagentStop[0].hooks[0].command | contains("$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh")' "$P/.claude/settings.json" >/dev/null \
@@ -257,6 +257,11 @@ scenario_project() {
   c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
   [ $rc = 0 ] && [[ $c == *";Dockerfile" ]] && jq -e '.permissions.deny | index("Read(/Dockerfile)")' "$N/.claude/settings.json" >/dev/null \
     && pass P03 "a new class C path: the forge protects it and the agents are denied it" "$c" || fail P03 "new class C path" "rc=$rc $(oneline <<<"$out") protected=$c"
+  out=$("$WF_ROOT/wf/task.sh" "$N" new "Add a thing" --risk A --body "Do it." 2>/dev/null); rc=$?
+  [ $rc = 0 ] && [ "$out" = "Task #1: Add a thing. Do it." ] && [ "$("$WF_ROOT/wf/task.sh" "$N" prompt 1)" = "$out" ] \
+    && [ "$(api wf-admin GET "/repos/$OWNER/$tasks/issues/1" | jq -r '[.labels[].name] | sort | join(",")')" = "risk:A,status:todo" ] \
+    && "$WF_ROOT/wf/task.sh" "$N" list | grep -q '^#1 .*Add a thing' \
+    && pass P04 "task.sh creates a task with its labels and prints the developer's prompt; prompt and list read it back" "$out" || fail P04 "task.sh" "rc=$rc $out"
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 

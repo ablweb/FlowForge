@@ -4,9 +4,10 @@
 #   prepare  recreates sample-app and sample-tasks from wf.yml, lands task 5 itself (class C: the operator's change, no model),
 #            makes the operator checkout and prints the operator prompt. Then open a session in CHECKOUT, default permission mode,
 #            model claude-sonnet-5-5 (the model of the earlier tests), and give it the prompt.
-#   collect  reads that session's transcripts (operator and every subagent) and the forge, and writes docs/data/bench-last.txt:
-#            per task the PR, CI runs, reviews and outcome; per role (operator, developer, reviewer) requests, tokens and cost at the
-#            prices of docs/data/benchmarks.xml.
+#   collect  reads that session's subagent transcripts and the forge, and writes docs/data/bench-last.txt:
+#            per task the PR, CI runs, reviews and outcome; per agent role (developer, reviewer) requests, tokens and cost at the
+#            prices of docs/data/benchmarks.xml. The operator is not measured: its work is the user's overhead, not the workflow's.
+#            Token columns are sums over all requests of a role, not context sizes (each request re-reads the cached context).
 set -uo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 cmd=${1:-}; CO=${2:-$HOME/Projects/wf-bench}; P=$STATE/bench; mkdir -p "$P"
@@ -44,15 +45,15 @@ EOF
     main=$(find "$dir" -maxdepth 1 -name '*.jsonl' -newermt "@$start" -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2)
     [ -n "$main" ] || { say "bench: no operator session in $dir since prepare"; exit 2; }
     subs=${main%.jsonl}/subagents
-    usage() { # FILE: requests, tokens and cost of one transcript (each response once; prices per million tokens, Sonnet)
+    PR=$(python3 -c "import json,xml.etree.ElementTree as E; p={x.get('type'): float(x.text) for x in E.parse('$WF_ROOT/docs/data/benchmarks.xml').iter('price')}; print(json.dumps(p))")
+    usage() { # FILE: requests, tokens and cost of one transcript (each response once; prices per million tokens, from benchmarks.xml)
       jq -s '[.[] | select(.type == "assistant" and .message.usage)] | group_by(.message.id) | map(last.message) |
         {models: (map(.model) | unique), requests: length,
          input: (map(.usage.input_tokens) | add // 0), output: (map(.usage.output_tokens) | add // 0),
          cache_read: (map(.usage.cache_read_input_tokens) | add // 0),
          cw5: (map(.usage.cache_creation.ephemeral_5m_input_tokens // 0) | add // 0), cw1h: (map(.usage.cache_creation.ephemeral_1h_input_tokens // 0) | add // 0)}
-        | .cost = ((.input * 2 + .output * 10 + .cache_read * 0.1 + .cw5 * 2.5 + .cw1h * 4) / 1000000)' "$1"; }
-    { usage "$main" | jq -c '. + {role: "operator", task: null}'
-      for f in "$subs"/agent-*.jsonl; do
+        | .cost = ((.input * $p.input + .output * $p.output + .cache_read * $p["cache-read"] + .cw5 * $p["cache-write-5m"] + .cw1h * $p["cache-write-1h"]) / 1000000)' --argjson p "$PR" "$1"; }
+    { for f in "$subs"/agent-*.jsonl; do
         [ -e "$f" ] || continue
         role=$(jq -r .agentType "${f%.jsonl}.meta.json" 2>/dev/null)
         task=$(jq -rs 'map(select(.type == "user"))[0].message.content | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join(" ")) end' "$f" | grep -oiEm1 'task #[0-9]+' | tr -dc 0-9)
@@ -72,9 +73,9 @@ EOF
           (map(select(.task == ($n | tonumber))) | group_by(.role) | map({key: .[0].role, value: {r: (map(.requests) | add), c: (map(.cost) | add)}}) | from_entries) as $x
           | [$n, $risk, $pr, $s, $c, $rv, ($x.developer.r // 0), ($x.developer.c // 0 | . * 10000 | round / 10000), ($x.reviewer.r // 0), ($x.reviewer.c // 0 | . * 10000 | round / 10000)] | join("|")' "$P/usage.jsonl"
       done
-      echo; echo "role|sessions|requests|input|output|cache_read|cache_write_5m|cache_write_1h|cost_usd"
+      echo; echo "role|sessions|requests|input_sum|output_sum|cache_read_sum|cache_write_5m_sum|cache_write_1h_sum|cost_usd"
       jq -rs 'group_by(.role) | .[] | [.[0].role, length, (map(.requests) | add), (map(.input) | add), (map(.output) | add), (map(.cache_read) | add), (map(.cw5) | add), (map(.cw1h) | add), (map(.cost) | add | . * 10000 | round / 10000)] | map(tostring) | join("|")' "$P/usage.jsonl"
-      jq -rs '["total", length, (map(.requests) | add), (map(.input) | add), (map(.output) | add), (map(.cache_read) | add), (map(.cw5) | add), (map(.cw1h) | add), (map(.cost) | add | . * 10000 | round / 10000)] | map(tostring) | join("|")' "$P/usage.jsonl"
+      jq -rs '["agents", length, (map(.requests) | add), (map(.input) | add), (map(.output) | add), (map(.cache_read) | add), (map(.cw5) | add), (map(.cw1h) | add), (map(.cost) | add | . * 10000 | round / 10000)] | map(tostring) | join("|")' "$P/usage.jsonl"
     } | column -t -s'|' >"$WF_ROOT/docs/data/bench-last.txt"
     printf '# bench.sh, %s, operator session %s\n' "$(date +%F)" "$(basename "$main" .jsonl)" | cat - "$WF_ROOT/docs/data/bench-last.txt" >"$P/t" && mv "$P/t" "$WF_ROOT/docs/data/bench-last.txt"
     cat "$WF_ROOT/docs/data/bench-last.txt";;

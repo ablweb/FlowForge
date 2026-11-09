@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (48 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (49 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -25,6 +25,8 @@ make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (about 10 s)
+make check | regress     # quick check (10 s) | env-check plus phase2-check all (about 7 minutes)
+make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset  # reset deletes the volume and the state folder
 ```
 
@@ -43,6 +45,9 @@ wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on m
 
 - When this repository's template changes (a hook fix, an agent edit), a mounted project does not follow by itself: `wf/upgrade.sh PROJECT_DIR`
   lists what differs, `wf/upgrade.sh PROJECT_DIR --apply` replaces it and lands it (class C, like `apply.sh`).
+- The operator's instructions travel with the project: `.claude/skills/wf-operator` (prompt formats, routing, what to do on a
+  `[pipeline]` message, request-changes, the tools below). Agents do not load skills, so it costs them nothing. Tasks: `wf/task.sh PROJECT_DIR
+  new TITLE [--risk A|B|C] [--body TEXT]` creates one and prints the developer's prompt; `prompt N` and `list` read them.
 - Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
   `Review task #N.` to the reviewer. The tasks are issues of the tasks repository.
 - The project's rules live in `.claude/wf.json`: its repositories, its CI (job image, `ci.full`, `ci.fast`), its risk classes and
@@ -68,6 +73,7 @@ wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on m
 | `template/` | what `mount.sh` copies into a project: the agents (`.claude/agents/`), the CI file, a `CLAUDE.md` skeleton, and the pipeline in `.claude/hooks/`: `agent-done.sh` (SubagentStop hook: commits the developer's files, jailed ci-fast, push, PR, CI, review packet; posts the reviewer's verdict), `forge` (fixed verbs per role, called by the hook only), `jail.sh` (bubblewrap), `lib.sh`, `paths.py`; `mount.sh` adds the project's `.claude/wf.json`, `settings.json`, `CODEOWNERS` and its CI file |
 | `wf/zone-probe.sh` | live check of the agent zone through a developer subagent (prepare, then verify its transcript) |
 | `wf/setup.sh` | puts a mounted project on the forge (app and tasks repositories, protection from the project's class C) |
+| `wf/task.sh` | creates and reads a project's tasks (issues of its tasks repository), prints the developer's prompt |
 | `wf/upgrade.sh` | brings a mounted project's agents and pipeline scripts up to date with `template/` (report, then `--apply`) |
 | `wf/apply.sh` | changes a project's rules (`.claude/wf.json`) and puts them in force: render, land, forge protection |
 | `wf/land.sh` | operator tool: lands class C files of a project (`-C DIR`, default `sample-app`) through a PR and a force-merge |

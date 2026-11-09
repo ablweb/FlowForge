@@ -76,13 +76,13 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | # | Rule | Enforced by |
 |---|---|---|
 | 31 | Benchmarks use the same tasks, the same model and a freshly recreated `sample-app` and `sample-tasks`, and run through the app: one operator session in default mode hands the tasks to the agents (no `claude -p`). Task 5 (class C) is the operator's, landed without a model. | `bench.sh` |
-| 32 | Benchmarks measure every role, the operator included; tokens come from Claude Code's transcripts (each response once); cost is tokens times the model's prices (one model per comparison). | `bench.sh collect`, `docs/data/benchmarks.xml` |
+| 32 | Benchmarks measure the agents (developer, reviewer) and what wf gives the operator (tools, messages, documents), never the operator session itself: its cost is the user's overhead. Tokens come from Claude Code's transcripts (each response once; token columns are sums over requests, not context sizes); cost is tokens times the model's prices (`docs/data/benchmarks.xml`, one model per comparison). | `bench.sh collect` |
 
 ## Scope and writing
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 33 | In scope: the CI/CD pipeline integrated with Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, automated Structurizr DSL, minimal/full packages, a GitHub host, containers for agents. | user decision |
+| 33 | In scope: the CI/CD pipeline integrated with Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, automated Structurizr DSL, minimal/full packages, a GitHub host, containers for agents, automatic start of the reviewer (the operator starts it on the pipeline message). | user decision |
 | 34 | Keep it simple and lean; no new mechanism without a measured need. | user decision |
 | 35 | Docs use only terms defined in the glossary; a new term is added there first. | review of docs |
 | 36 | The project holds the whole template and its own rules, and no machine path: the pipeline scripts in `.claude/hooks/` (the hook is found as `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`), its rules in `.claude/wf.json` (repositories, CI commands and image, risk and agent classes). Only the secrets live outside it. | `mount.sh`, `cfg.py` |

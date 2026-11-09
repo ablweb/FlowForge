@@ -1,6 +1,6 @@
 #!/bin/bash
 # Local Forgejo + runner + Mailpit + webhook stub in rootless podman, separate from the agentForge dev instance.
-# usage: forgejo.sh up|down|status|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS...
+# usage: forgejo.sh up|down|status|gc|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS...
 # Adapted from agentForge's adapters/forgejo/dev-forge.sh. Names: forge-wf-*, port from wf.yml (3100).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -132,6 +132,11 @@ case "$cmd" in
     podman ps -a --filter "name=forge-wf" --format '{{.Names}} {{.Status}}'
     curl -fsS "$BASE/api/healthz" 2>/dev/null || echo "forgejo: not reachable on $BASE"
     ;;
+  gc)   # what a cut-short run leaves: CI job containers that never ran, and hook state (strikes, heads, patches, relay markers) of old tasks
+    podman ps -a --filter name=FORGEJO-ACTIONS --filter status=created -q | xargs -r podman rm -f >/dev/null
+    find "$STATE/hook" -maxdepth 1 -type f \( -name 'relay-*' -mmin +5 -o -mtime +30 \) -delete 2>/dev/null || true
+    say "gc done"
+    ;;
   api)
     user=$ADMIN
     if [ "${1:-}" = "--as" ]; then user=$2; shift 2; fi
@@ -143,7 +148,7 @@ case "$cmd" in
     git_as "$user" "$@"
     ;;
   *)
-    say "usage: forgejo.sh up|down|status|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS..."
+    say "usage: forgejo.sh up|down|status|gc|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS..."
     exit 2
     ;;
 esac

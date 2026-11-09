@@ -118,6 +118,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
+| **automatic review start** | The pipeline starting the reviewer by itself when the hook finds that a PR needs one (`needs_review`); today the operator does it on the pipeline message. Not started. Candidate, from Claude Code's documentation and untested here: the developer gets the `Agent` tool for the reviewer only, and the hook's message to the developer (the relay) tells it to start the reviewer and act on the verdict, so the review and the fix loop stay in one warm context (Claude Code lets subagents start subagents, three layers by default). Second candidate: a background hook (`asyncRewake`) that wakes the operator's session, which still has to call the Agent tool. |
 | **UI** | A user interface over the workflow. Not started. |
 | **Structurizr DSL** | Text format for architecture (C4) models. `docs/architecture.dsl` is hand-written; automating it in the pipeline is not started. |
 | **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |

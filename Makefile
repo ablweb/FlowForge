@@ -1,5 +1,5 @@
 # Entry points of the workflow environment. The sample project has its own Makefile (sample-app/Makefile, `make ci`).
-.PHONY: image up down bootstrap seed env-check
+.PHONY: image up down bootstrap seed env-check check regress gc
 image:
 	podman build -t localhost/wf-tools:dev -f Containerfile.wf-tools .
 up:
@@ -12,3 +12,9 @@ seed:
 	wf/seed-tasks.sh
 env-check:
 	wf/env-check.sh
+check:   # about 10 s
+	wf/env-check.sh quick
+regress: # about 7 minutes; never run two check groups at once
+	wf/env-check.sh && wf/phase2-check.sh all
+gc:
+	wf/forgejo.sh gc

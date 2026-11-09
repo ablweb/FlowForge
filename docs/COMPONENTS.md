@@ -45,14 +45,15 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | `mount.sh` | Gives an existing git project the workflow, files only: copies the template in (agents, pipeline scripts, a `CLAUDE.md` skeleton; nothing is overwritten), writes the project's `.claude/wf.json` (repositories, CI image and commands from `--image`, `--ci`, `--fast`, risk and agent classes), renders the CI file once, `settings.json` and `CODEOWNERS`. |
 | `setup.sh` | Puts a mounted, committed project on the forge: its app repository (profile `app`, its history on main, protection from its own class C) and its tasks repository (profile `tasks`). Safe to rerun. |
 | `apply.sh` | Changes a project's rules: a `jq` filter on `.claude/wf.json`, checked, then `settings.json` and `CODEOWNERS` rendered, landed (`land.sh`), the forge's protected files updated, the checkout pulled. `--local` renders only; `--file PATH` lands more files with them. |
+| `task.sh` | The operator's task tool for a mounted project: `new` creates an issue of its tasks repository with `risk:` and `status:todo` labels and prints the developer's prompt (`Task #N: <title>. <body>`), `prompt N` and `list` read them back. |
 | `upgrade.sh` | Brings the template files of a mounted project up to date (`mount.sh` keeps what exists): reports the agents and pipeline scripts that differ from `template/`, `--apply` replaces them and lands them through `apply.sh --file`. `CLAUDE.md`, the CI file and `wf.json` are the project's own and stay. |
 | `zone-probe.sh` | Live check of the agent zone: `prepare` puts canaries outside the zone and prints the probe prompt for a developer subagent; `verify` reads its transcript and the filesystem. |
 | `land.sh` | Operator tool: puts class C files of a project (`-C DIR`; default: `sample-app` with the template mounted) on its main through a PR, green CI and a force-merge. |
 | `env-check.sh` | Regression of the stack and the forge rules. |
 | `phase2-check.sh` | Checks without a model: `hook`, `hookpar`, `jail`, `mount`, `project`. |
-| `bench.sh` | The benchmark through the app: `prepare` recreates the sample and prints the operator prompt for a session in default mode; `collect` reads that session's transcripts and the forge (per task and per role, operator included). |
+| `bench.sh` | The benchmark through the app: `prepare` recreates the sample and prints the operator prompt for a session in default mode; `collect` reads that session's subagent transcripts and the forge (per task and per agent role; the operator is not measured; prices from `benchmarks.xml`). |
 
-Entry points in the root `Makefile`: `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`.
+Entry points in the root `Makefile`: `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (everything), `gc` (`forgejo.sh gc`: job containers that never ran, hook state of old tasks).
 
 ## 4. The template (`template/`, mounted on a project)
 
@@ -64,6 +65,7 @@ bootstrap and `land.sh` mount the template on it when they push it, so the forge
 | `.claude/agents/developer.md` | The developer: file tools, own worktree, steps for one task. No word about what it may access. |
 | `.claude/agents/reviewer.md` | The reviewer: read-only file tools, the review packet, the verdict format. |
 | `.claude/settings.json` | Generated from `.claude/wf.json` (`mount.sh`, `apply.sh`). The agent zone (allow-list and the deny rules for class C and `.git`) and the `SubagentStop` hook. No sandbox. |
+| `.claude/skills/wf-operator/SKILL.md` | The operator's instructions: prompt formats, routing by class, what to do on each `[pipeline]` message, the request-changes loop, the tools (`land`, `apply`, `upgrade`, `task`). Operator-only: agents do not load skills, and `.claude/**` is denied to them. |
 | `.claude/hooks/agent-done.sh` | The pipeline hook (see [GLOSSARY](GLOSSARY.md)): runs when a subagent finishes. Commits the developer's changes, runs the pipeline, writes the review packet, posts the reviewer's verdict. |
 | `.claude/hooks/forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `pr-behind`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the hook only, never by an agent. |
 | `.claude/hooks/jail.sh` | Runs a command in a bubblewrap jail: read-only filesystem, writable worktree, no network, no home folder, the state folder hidden wherever it is. |

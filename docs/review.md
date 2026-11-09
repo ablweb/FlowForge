@@ -105,3 +105,19 @@ version of this review split the cost with generic price ratios that do not fit 
 - No red CI and no change request happened: the cost of a fix loop or a second review round is not here.
 - T1's task 3 resumed the developer session of task 2 and carries its history; it is not comparable with a fresh run.
 - The 5-minute versus 1-hour cache price class is Claude Code's behaviour for subagents and top-level sessions; it may change.
+
+## Run 3: through the app, agents only (2026-11-09, `data/bench-last.txt`)
+
+One operator session in the app (default mode), the same five agent tasks (task 5 is landed without a model). All six PRs
+merged; every CI run was green at the first push and no change was requested. Agents: developer 6 sessions, 44 requests,
+$0.443; reviewer 4 sessions, 28 requests, $0.246; together **$0.689, 72 requests**, against T2's $0.340 and 47.
+
+Do not read it as a regression or an improvement yet:
+- The run is contaminated. Task 3's first developer started from a stale worktree (the operator checkout's `origin` was not the
+  forge), found no `truncate()`, changed nothing, and was started again after `forge_checkout` was patched mid-run; its requests
+  are in the numbers.
+- The hook's `merged()` check was broken (the class A path waited out its ceiling), and the relay (see GLOSSARY, pipeline message)
+  adds one short request per finished agent. Neither is separated from the rest.
+- One run, no spread. A clean run with the fixed environment is needed before the figure is compared with T2.
+- Token columns in `bench-last.txt` are sums over requests (each request re-reads the cached context); they are not context sizes.
+The operator is not measured: its work is the user's overhead (RULES 32).

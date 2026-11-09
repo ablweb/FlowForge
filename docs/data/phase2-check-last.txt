@@ -34,7 +34,7 @@ H07   PASS  conflict markers left in a file: feedback, nothing committed
 H22b  PASS  after the markers are resolved (files only): committed on main, CI green #4
 H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #5
 H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #6
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #9 #8
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #8 #9
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
@@ -49,5 +49,6 @@ M11   PASS  upgrade.sh reports the template files that differ or are missing, --
 P01   PASS  setup.sh puts a mounted project on the forge: its history on main, bots, wfcheck-proj, wfcheck-proj-tasks
 P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
+P04   PASS  task.sh creates a task with its labels and prints the developer's prompt Task #1: Add a thing. Do it.
 
-0 checks failed, 48 rows total, 244s
+0 checks failed, 49 rows total, 256s

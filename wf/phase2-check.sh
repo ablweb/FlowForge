@@ -34,6 +34,8 @@ edit() { # KIND TAG DIR
     B) printf '\n\ndef probe_%s():\n    return "%s"\n' "$2" "$2" >>"$3/src/wordtools/text.py"
        printf '\n\nclass Probe%sTest(unittest.TestCase):\n    def test_probe(self):\n        from wordtools.text import probe_%s\n        self.assertEqual(probe_%s(), "%s")\n' "$2" "$2" "$2" "$2" >>"$3/tests/test_text.py" ;;
     C) printf '# probe %s\n' "$2" >>"$3/.forgejo/workflows/ci.yml" ;;
+    LINT) printf '\n\ndef probe_%s():   \n    return "%s"   \n\nimport json\n' "$2" "$2" >>"$3/src/wordtools/text.py"   # trailing whitespace, an unused import
+       printf '\n\nclass Probe%sTest(unittest.TestCase):\n    def test_probe(self):\n        from wordtools.text import probe_%s\n        self.assertEqual(probe_%s(), "%s")\n' "$2" "$2" "$2" "$2" >>"$3/tests/test_text.py" ;;
     RED) printf '\n\nclass Red%sTest(unittest.TestCase):\n    def test_red(self):\n        self.assertTrue(False)\n' "$2" >>"$3/tests/test_text.py" ;;
     README) printf '\nreadme %s\n' "$2" >>"$3/README.md" ;;
     SLOW) printf '\n\nclass Slow%sTest(unittest.TestCase):\n    def test_slow(self):\n        self.assertTrue(False)\n' "$2" >>"$3/tests/slow/test_cli_golden.py" ;;
@@ -165,6 +167,10 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   hook reviewer "$P" 9 "verdict: approve" rv3; rc=$?
   [ $rc = 0 ] && wait_merged "$n" 180 && pass H24 "approval of a PR that fell behind main: the hook updates the branch first, the approval counts, the PR merges" "#$n" || fail H24 "outdated while waiting for the review" "rc=$rc $(hout) merged=$(pr_field "$n" .merged)"
 
+  f=$(mkwt l1); edit LINT l1 "$f"; hook developer "$f" 41 "feat: probe l1"; rc=$?
+  got=$(git -C "$f" show HEAD:src/wordtools/text.py 2>/dev/null)
+  [ $rc = 0 ] && grep -q 'probe_l1' <<<"$got" && ! grep -q ' $' <<<"$got" && ! grep -q '^import json' <<<"$got" && [ -n "$(prn "feat: probe l1")" ] \
+    && pass H30 "the project's formatter runs on the changed files before the check: trailing whitespace and an unused import never reach lint, the PR opens" || fail H30 "formatter before the quick check" "rc=$rc $(hout)"
   git -C "$P" checkout -q main 2>/dev/null; git -C "$P" reset -q --hard HEAD~1 && git -C "$P" update-ref refs/remotes/origin/main HEAD   # the checkout falls behind the forge
   out=$(CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/before-agent.sh" 2>&1); rc=$?
   got=$(api wf-admin GET "$(R $APP)/branches/main" | jq -r .commit.id)
@@ -244,6 +250,13 @@ scenario_mount() {
     && cmp -s "$P/.claude/agents/developer.md" "$WF_ROOT/template/.claude/agents/developer.md" && cmp -s "$P/.claude/hooks/lib.sh" "$WF_ROOT/template/.claude/hooks/lib.sh" && [ "$(stat -c %a "$P/.claude/hooks/lib.sh")" = "$(stat -c %a "$WF_ROOT/template/.claude/hooks/lib.sh")" ] \
     && "$WF_ROOT/wf/upgrade.sh" "$P" >/dev/null 2>&1 && [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] \
     && pass M11 "upgrade.sh reports the template files that differ or are missing, --apply replaces them (CLAUDE.md untouched), then nothing is out of date" || fail M11 "upgrade a mounted project" "rc=$rc rc2=$rc2 $(oneline <<<"$out $o2")"
+  local e1 e2; e1=$(echo '{"agent_type":"developer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
+  e2=$(echo '{"agent_type":"reviewer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
+  sed 's/^tools:.*/tools: Read, Bash/' "$P/.claude/agents/developer.md" >"$P/.claude/agents/developer.md.x"; mv "$P/.claude/agents/developer.md.x" "$P/.claude/agents/developer.md"
+  e3=$(echo '{"agent_type":"developer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
+  [[ $e1 == *"Your tools: Read, Edit, Write, Glob, Grep."* && $e1 == *"no shell"* && $e1 == *"target files"* && $e2 == *"Your tools: Read, Glob, Grep."* && $e3 == *"Your tools: Read, Bash."* && $e3 != *"no shell"* ]] \
+    && [ -z "$(echo '{"agent_type":"Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh")" ] && jq -e '.hooks.SubagentStart[0].matcher == "developer|reviewer"' "$P/.claude/settings.json" >/dev/null \
+    && pass M12 "agent-start.sh tells a developer and a reviewer their environment, the tools read from their own agent file; other agents get nothing" || fail M12 "agent environment" "$e1 | $e2 | $e3"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)
@@ -268,11 +281,14 @@ scenario_project() {
   c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
   [ $rc = 0 ] && [[ $c == *";Dockerfile" ]] && jq -e '.permissions.deny | index("Read(/Dockerfile)")' "$N/.claude/settings.json" >/dev/null \
     && pass P03 "a new class C path: the forge protects it and the agents are denied it" "$c" || fail P03 "new class C path" "rc=$rc $(oneline <<<"$out") protected=$c"
-  out=$("$WF_ROOT/wf/task.sh" "$N" new "Add a thing" --risk A --body "Do it." 2>/dev/null); rc=$?
-  [ $rc = 0 ] && [ "$out" = "Task #1: Add a thing. Do it." ] && [ "$("$WF_ROOT/wf/task.sh" "$N" prompt 1)" = "$out" ] \
-    && [ "$(api wf-admin GET "/repos/$OWNER/$tasks/issues/1" | jq -r '[.labels[].name] | sort | join(",")')" = "risk:A,status:todo" ] \
+  out=$("$WF_ROOT/wf/task.sh" "$N" new "Add a thing" --target README.md --body "Do it." 2>/dev/null); rc=$?
+  local nt; nt=$("$WF_ROOT/wf/task.sh" "$N" new "Code a thing" --target src --target tests/test_text.py 2>&1 >/dev/null | grep -c 'risk:B')
+  "$WF_ROOT/wf/task.sh" "$N" new "No target" >/dev/null 2>&1; local r1=$?; "$WF_ROOT/wf/task.sh" "$N" new "Bad target" --target nothing/here >/dev/null 2>&1; local r2=$?
+  [ $rc = 0 ] && [ "$out" = "$(printf 'Task #1: Add a thing. Target: README.md\n\nDo it.')" ] && [ "$("$WF_ROOT/wf/task.sh" "$N" prompt 1)" = "$out" ] \
+    && [ "$(api wf-admin GET "$(R $tasks)/issues/1" | jq -r '[.labels[].name] | sort | join(",")')" = "risk:A,status:todo" ] && [ "$nt" = 1 ] \
+    && [ $r1 = 2 ] && [ $r2 = 2 ] && [ "$(api wf-admin GET "$(R $tasks)/issues?state=open&type=issues" | jq length)" = 2 ] \
     && "$WF_ROOT/wf/task.sh" "$N" list | grep -q '^#1 .*Add a thing' \
-    && pass P04 "task.sh creates a task with its labels and prints the developer's prompt; prompt and list read it back" "$out" || fail P04 "task.sh" "rc=$rc $out"
+    && pass P04 "task.sh needs a target: none or a missing one is refused, the risk follows from the targets, the prompt carries them" "${out%%$'\n'*}" || fail P04 "task.sh" "rc=$rc r1=$r1 r2=$r2 nt=$nt $out"
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 

@@ -1,6 +1,8 @@
 title: Let truncate() cut at a word boundary
 labels: risk:B, status:todo
 ---
+Target: src/wordtools/text.py, tests/test_text.py
+
 ## Context
 
 Follow-up of the truncate() task (the previous one, already merged): add a keyword `word_boundary=False`

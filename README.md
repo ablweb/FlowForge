@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (51 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (53 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -38,7 +38,7 @@ outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD 
 Once per machine: `make image up bootstrap` (the stack and the accounts). Then, per project:
 
 ```
-wf/mount.sh PROJECT_DIR operator/my-app [--image IMAGE --ci "npm test" --fast "npm run lint"]   # files only, nothing overwritten
+wf/mount.sh PROJECT_DIR operator/my-app [--image IMAGE --ci "npm test" --fast "npm run lint" --format 'npx prettier --write "$@"']   # files only, nothing overwritten
 git -C PROJECT_DIR add -A && git -C PROJECT_DIR commit -m "chore: mount the workflow"
 wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on main) and operator/my-app-tasks, with the rules
 ```
@@ -47,7 +47,8 @@ wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on m
   lists what differs, `wf/upgrade.sh PROJECT_DIR --apply` replaces it and lands it (class C, like `apply.sh`).
 - The operator's instructions travel with the project: `.claude/skills/wf-operator` (prompt formats, routing, what to do on a
   `[pipeline]` message, request-changes, the tools below). Agents do not load skills, so it costs them nothing. Tasks: `wf/task.sh PROJECT_DIR
-  new TITLE [--risk A|B|C] [--body TEXT]` creates one and prints the developer's prompt; `prompt N` and `list` read them.
+  new TITLE --target PATH... [--body TEXT]` creates one (at least one target, a file or folder that exists: the developer starts there; the risk class
+  follows from the targets) and prints the developer's prompt; `prompt N` and `list` read them.
 - Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
   `Review task #N.` to the reviewer. The tasks are issues of the tasks repository.
 - The project's rules live in `.claude/wf.json`: its repositories, its CI (job image, `ci.full`, `ci.fast`), its risk classes and

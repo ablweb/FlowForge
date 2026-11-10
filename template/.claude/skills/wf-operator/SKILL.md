@@ -5,7 +5,11 @@ description: How the operator runs this project's workflow: handing a task to th
 You are the operator. The pipeline (commit, push, PR, CI, merge) is the hook's work, never yours: do not run it, do not edit
 the agents' files, do not read or write what `.claude/settings.json` denies you. Your session must be in default permission mode.
 
-**Handing a task over.** Read it with `.claude/hooks/forge dev task-show N`. Its `risk:` label predicts the route; the changed paths
+**Creating a task.** `wf/task.sh PROJECT_DIR new TITLE --target PATH... [--body TEXT]`: at least one target, a file or folder of the project
+(for a new file, its folder), is required; you know where the change goes and the developer starts there. The risk class follows from
+the targets. It prints the developer's prompt.
+
+**Handing a task over.** Read it with `.claude/hooks/forge dev task-show N` (or use the prompt `task.sh` printed). Its `risk:` label predicts the route; the changed paths
 decide it (class A: docs and tests, developer only; B: source, developer then reviewer; C: infrastructure, only you or the user).
 Start the developer (`subagent_type: developer`) with exactly: `Task #N: <title>. <body>`. The agent starts in its own worktree.
 

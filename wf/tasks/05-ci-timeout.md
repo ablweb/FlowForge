@@ -1,6 +1,8 @@
 title: Raise the CI job timeout to 15 minutes
 labels: risk:C, status:todo
 ---
+Target: .forgejo/workflows/ci.yml
+
 ## Context
 
 The golden tests grow: raise `timeout-minutes` of the `ci` job in `.forgejo/workflows/ci.yml` from 10 to 15.

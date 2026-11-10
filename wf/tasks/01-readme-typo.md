@@ -1,6 +1,8 @@
 title: Fix the typo in the README
 labels: risk:A, status:todo
 ---
+Target: README.md
+
 ## Context
 
 The README usage section says "recieve". Fix the spelling.

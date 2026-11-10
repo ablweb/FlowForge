@@ -57,6 +57,7 @@ ci:
   image: localhost/wf-tools:dev
   full: make ci
   fast: make ci-fast
+  format: python3 scripts/format.py "$@"   # optional: the formatter the hook runs on the developer's changed files (they are "$@") before the quick check
 
 # risk, agents and ci above are the defaults a project starts from: mount.sh writes them into the project's .claude/wf.json, which
 # the project then owns (wf/apply.sh changes it). The profiles below are the forge rules every project's two repositories get.

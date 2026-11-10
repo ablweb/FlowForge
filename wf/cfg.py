@@ -2,7 +2,7 @@
 """Read wf/wf.yml, and a project's .claude/wf.json, for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | classify [path...]
-       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST    the first .claude/wf.json of a project, from the defaults
+       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT]    the first .claude/wf.json of a project, from the defaults
        | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | check PROJECT_DIR
 Without PROJECT_DIR the renders use the defaults of wf.yml (risk, agents); with it, the project's own .claude/wf.json.
 """
@@ -28,12 +28,12 @@ def project(directory=None):
     return {"risk": CFG["risk"], "agents": CFG["agents"]}
 
 
-def project_config(app, tasks, image, full, fast):
+def project_config(app, tasks, image, full, fast, fmt=""):
     """A project's first .claude/wf.json: forge address and repositories, its CI, and the default risk and agent classes. The
     project owns it from then on (wf/apply.sh changes it). No secret, no machine path."""
     f = CFG["forgejo"]
     return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
-                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast},
+                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {})},
                        "risk": CFG["risk"], "agents": {"classes": CFG["agents"]["classes"]}}, indent=2)
 
 
@@ -126,11 +126,13 @@ def claude_project(p):
     # the pipeline lives in the project (.claude/hooks); a missing hook is the operator's problem: tell the operator, let the agent stop
     cmd = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" || echo \'{"systemMessage": "pipeline not started: .claude/hooks/agent-done.sh is missing, run wf/mount.sh"}\''
     before = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/before-agent.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/before-agent.sh" || true'
+    start = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-start.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-start.sh" || true'
     hook = {"type": "command", "command": cmd, "timeout": 360}   # the hook ends by itself within 240 s (WAIT in agent-done.sh); this only kills a hung one
     settings = {
         "autoMemoryEnabled": False,
         "permissions": {"deny": deny, "allow": allow},   # an agent (permissionMode dontAsk) gets nothing else
         "hooks": {"SubagentStop": [{"hooks": [hook]}],
+                  "SubagentStart": [{"matcher": "developer|reviewer", "hooks": [{"type": "command", "command": start, "timeout": 10}]}],   # the agent's environment, from its own file
                   "PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": before, "timeout": 60}]}]},   # main into the checkout before a worktree is cut
     }
     return json.dumps(settings, indent=2)
@@ -149,7 +151,7 @@ def main(argv):
     elif cmd == "classify":
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
-        print(project_config(*argv[2:7]))
+        print(project_config(*argv[2:8]))
     elif cmd == "codeowners":
         print(codeowners(project(arg)))
     elif cmd == "protected":

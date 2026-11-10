@@ -2,7 +2,7 @@
 # SubagentStop hook: Claude Code runs it on the host when a subagent finishes, and this is where the pipeline starts. Agents
 # have file tools only (no shell, no git, no credential): everything git and forge happens here. The role is the agent_type
 # Claude Code reports, the task number N comes from the operator's prompt ("Task #N"), the agent's answer from its last message.
-#   developer  commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the jailed quick check (ci.fast of
+#   developer  formats the changed files (ci.format, jailed) and commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the jailed quick check (ci.fast of
 #              .claude/wf.json, e.g. make ci-fast) -> push ->
 #              PR (first round) with the merge scheduled -> wait for CI (at most 4 minutes, while the agent's context is still
 #              cached). Whatever is wrong, a red CI included, goes back to the developer as feedback (exit 2); after 5 rounds the
@@ -80,6 +80,11 @@ developer() {
     [ -z "$bad" ] || tell "pipeline not started: the developer of task $n changed files outside its zone: $bad"
     bad=$(changed | while IFS= read -r f; do [ -f "$f" ] && grep -qE '^(<<<<<<<|>>>>>>>)( |$)' "$f" && printf '%s ' "$f"; done)
     [ -z "$bad" ] || strike "Conflict markers are left in: $bad. Resolve them and finish again."
+    fmt=$(wfcfg '.ci.format // empty')   # the project's formatter (ci.format of .claude/wf.json) on the files the developer changed, jailed: style never reaches the check
+    if [ -n "$fmt" ]; then
+      mapfile -t files < <(changed | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done)
+      [ ${#files[@]} -eq 0 ] || "$HERE/jail.sh" "$top" sh -c "$fmt" fmt "${files[@]}" >/dev/null 2>&1 || true   # a failing formatter is the quick check's to report
+    fi
     if [ "$cur" != "$b" ]; then
       git show-ref -q --verify "refs/heads/$b" && tell "pipeline not started: branch $b already exists (is another developer on task $n?)"
       git switch -q -c "$b" || tell "pipeline not started: cannot create $b in $top"

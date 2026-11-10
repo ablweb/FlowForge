@@ -137,4 +137,47 @@ $0.393, together $0.766 (79 requests); tasks 1 to 4 alone cost $0.378. The T2 ba
 
 Fixed after the run: the request-changes message carries the reviewer's comments (the operator hands them over as they are), and a
 developer resumed after a review that changes nothing gets feedback instead of a second review of the same head (rules 14, 24).
-The numbers above include that gap; a run 6 with the fixes is open.
+The numbers above include that gap.
+
+## Run 6: through the app, with the fixes (2026-11-10, `data/bench-last.txt`)
+
+The same five agent tasks on a recreated sample, one operator session in default mode. **All six PRs merged** (task 5 landed
+without a model); every CI run was green at the first push, tasks 2, 3, 4 and 6 were approved at the first review, no change was
+requested, task 3 and 6 built on merged code. From PR opened to merged: task 1 (class A) 16 s, the others 35 to 51 s.
+
+| | Run 6 | T2 (baseline) | Change |
+|---|---|---|---|
+| Agent cost | $0.562 | $0.340 | +65 % |
+| Requests | 57 | 47 | +21 % |
+| of which developer | $0.340, 35 requests | $0.213, 30 | +60 %, +17 % |
+| of which reviewer | $0.222, 22 requests | $0.127, 17 | +75 %, +29 % |
+| Cost per request | $0.0099 | $0.0072 | +37 % |
+
+What the run does not say: why it costs more. One run each, no spread. Nine of the 57 requests are probably the relay (one short
+request per finished agent, five developers and four reviewers: 57 - 9 = 48, close to T2's 47); the higher cost per request is not
+explained and not separated from the relay's own cost. The operator is not measured. The token columns are sums over requests.
+
+## Run 7: environment context and task targets (2026-11-10, `data/bench-last.txt`)
+
+Two changes at once, so the run cannot say which did what: each agent is told its environment before its first prompt (`agent-start.sh`,
+a `SubagentStart` hook: its tools read from its own agent file, no shell or git, what the pipeline does after it) and each task names
+its target files (`Target:` line, mandatory in `task.sh`). All six PRs merged; the environment context reached all ten agents
+(`hook_success` for `SubagentStart` in each transcript); the reviewer's comments reached the developer through the operator (task 4:
+one change round, a stale line in `docs/usage.md`, then approved).
+
+| | T2 | Run 6 | Run 7 |
+|---|---|---|---|
+| Agents, five tasks | $0.340, 47 requests | $0.562, 57 | $0.603, 61 (includes the task 4 change round, about $0.066) |
+| Tasks 1, 2, 3, 6 | $0.266 | $0.450 | $0.426 (−5.5 % against run 6) |
+| Developer, tasks 1, 2, 3, 6 | | $0.275, 28 requests | $0.238, 21 requests (−13 %, −25 %) |
+| Reviewer, tasks 2, 3, 6 | | $0.176 | $0.187 (+7 %) |
+| Output tokens, whole run | 11,693 | 30,905 | 32,085 |
+| Wasted attempts: Bash refused / globs that found nothing | | 3 / 16 | 0 / 2 |
+| First request (developer / reviewer) | 7.7k / 7.2k | 5.4k / 4.3k | 5.4-5.6k / 4.3-4.4k |
+
+What it shows: the context and targets removed the exploration the agents wasted (no Bash attempts, 2 instead of 16 empty globs, a
+quarter fewer developer requests) and cost about 100 to 190 tokens of start context. They did not move the cost much, because the cost
+is output: the developer writes the same amount of code and the reviewer the same long review (3.4k tokens for task 6 against T2's 1.1k).
+Differences between run 6 and run 7 of up to 10 % per agent are within what two runs of the same setup showed (runs 5 and 6); the
+−5.5 % is within it. One possible cost of the targets: task 4's developer, whose targets did not include `docs/`, left a line in
+`docs/usage.md` stale, and the review asked for it (a hypothesis, one case).

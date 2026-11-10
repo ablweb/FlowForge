@@ -1,6 +1,8 @@
 title: Add truncate() to wordtools.text
 labels: risk:B, status:todo
 ---
+Target: src/wordtools/text.py, tests/test_text.py
+
 ## Context
 
 Add `truncate(text, width, suffix="...")` to `src/wordtools/text.py`. Text no longer than `width` is

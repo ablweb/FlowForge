@@ -1,5 +1,5 @@
 #!/bin/bash
-# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND]: gives an existing git project the
+# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND]: gives an existing git project the
 # workflow, files only. Copies the template (template/) into the project: the agents and the pipeline scripts (.claude/agents,
 # .claude/hooks), a CLAUDE.md skeleton, and writes .claude/wf.json, the project's own workflow config: its forge repositories (tasks
 # default to OWNER/<app>-tasks), its CI (job image, the full check CI runs, the quick check the pipeline runs; defaults from wf.yml,
@@ -10,9 +10,10 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; shift 2
 tasks=${repo}-tasks; [ $# -gt 0 ] && [[ $1 != --* ]] && { tasks=$1; shift; }
-image=$(cfg get ci.image) full=$(cfg get ci.full) fast=$(cfg get ci.fast)
-while [ $# -gt 0 ]; do case $1 in --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
+image=$(cfg get ci.image) full=$(cfg get ci.full) fast=$(cfg get ci.fast) fmt=
+while [ $# -gt 0 ]; do case $1 in --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; --format) fmt=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
 [ -e "$proj/.git" ] || { say "mount.sh: $proj is not a git project"; exit 2; }
+[ -n "$fmt" ] || ! [ -f "$proj/scripts/format.py" ] || fmt=$(cfg get ci.format)   # the default formatter only where the project has its script
 [[ $repo == */* && $tasks == */* ]] || { say "mount.sh: repositories are owner/name"; exit 2; }
 T=$WF_ROOT/template; proj=$(cd "$proj" && pwd)
 mkdir -p "$proj/.claude/agents" "$proj/.claude/hooks" "$proj/.forgejo/workflows"
@@ -34,7 +35,7 @@ for f in "$T"/.claude/agents/*.md; do put "$f" "$proj/.claude/agents/$(basename 
 mkdir -p "$proj/.claude/skills/wf-operator"; put "$T/.claude/skills/wf-operator/SKILL.md" "$proj/.claude/skills/wf-operator/SKILL.md"   # the operator's own: agents do not load skills
 for f in "$T"/.claude/hooks/*; do [ -f "$f" ] && put "$f" "$proj/.claude/hooks/$(basename "$f")"; done
 put "$T/CLAUDE.md" "$proj/CLAUDE.md"   # a skeleton; the project's own CLAUDE.md stays
-[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
+[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
 [ -e "$proj/.forgejo/workflows/ci.yml" ] && say "kept (exists): .forgejo/workflows/ci.yml" || { ci_file >"$proj/.forgejo/workflows/ci.yml"; say "added: .forgejo/workflows/ci.yml"; }
 gen "$proj/.claude/settings.json" cfg claude-project "$proj"
 gen "$proj/CODEOWNERS" cfg codeowners "$proj"

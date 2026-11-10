@@ -57,6 +57,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **strike** | One round of feedback. After 5 the hook gives up and tells the operator. Counted per agent in the state folder. |
 | **sync** | Rebasing the branch onto the forge's `main` (`forge dev sync`), so it is not an outdated branch. |
 | **outdated branch** | A PR branch that is behind `main`. The forge refuses to merge it. |
+| **formatter / `ci.format`** | The project's own command, optional, in `.claude/wf.json`: the hook runs it, jailed, on the files a developer changed (its arguments, `"$@"`) before committing, so style never reaches the quick check. `sample-app` has `scripts/format.py` (tabs, trailing whitespace, final newline, unused names of one-line imports). |
 | **quick check / `ci.fast`** | The project's fast check (lint and the quick tests; `make ci-fast` in `sample-app`), named in `.claude/wf.json`. Run by the hook, in the jail, when a developer finishes. |
 | **full check / `ci.full`** | What CI runs on every PR (`make ci` in `sample-app`), written into the CI file at mount. |
 | **CI** | Continuous integration: `make ci` (lint, all tests, 100 % coverage, build) run by the forge's runner in a container on every PR. |
@@ -79,6 +80,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **restricted zone / agent zone** | Where agents live: file tools only (no shell, no git, no network), reading and writing allowed only on the agent classes' paths (A and B), everything else closed. Agents only compute. |
 | **agent classes** | `agents.classes` in `wf.yml` (A and B): the risk classes whose paths agents may read and change. |
+| **environment context** | What `agent-start.sh` tells an agent before its first prompt: its tools, what the pipeline does after it, where to start. Generated from the agent's own file; names no folder. |
+| **target** | A file or folder of the project that a task names (`Target:` first line of the task, `--target` of `task.sh`): where the change goes. At least one is required. |
 | **allow-list** | The permission rules in `.claude/settings.json` that open the agent classes' paths and nothing else; with `permissionMode: dontAsk` the rest is refused without a prompt. Holds only when the operator's session is in default mode (a subagent of an auto parent runs in auto). |
 | **worktree** | A second working folder of the same git repository. Each subagent gets one under `.claude/worktrees/`. |
 | **`isolation: worktree`** | The field in an agent file that makes Claude Code give the subagent its own worktree. |

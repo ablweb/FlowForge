@@ -1,6 +1,8 @@
 title: Show the most frequent words with --top N
 labels: risk:B, status:todo
 ---
+Target: src/wordtools/, tests/
+
 ## Context
 
 Add an option `--top N` to the CLI (`python -m wordtools --top 3`) that prints, after the usual report, one line per word

@@ -32,6 +32,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 11b | Each agent is told its environment as context before its first prompt: its tools (read from its own agent file, never written twice), what the pipeline does after it, and for the developer that the task names its target files. No folder is named: what an agent may read or change stays the system's business. | `agent-start.sh` (`SubagentStart` hook) |
 | 11c | A task names at least one target, a file or folder of the project that exists. The developer's prompt carries them (`Target: …`) and the risk class follows from them. | `task.sh` |
 | 12 | Class C paths of the main checkout cannot be edited with the file tools, by the operator's session either. | permission deny rules |
+| 13a | The developer's final message is exactly one line, the commit subject and PR title; nothing else is read, so nothing else is written. | `developer.md` |
 | 13 | The hook commits the developer's changes on `agent/t<N>` as `bot-dev` (repository hooks off), with the first line of the developer's final message as subject. A change outside the agent zone stops the pipeline and goes to the operator. | hook |
 | 14 | A developer that finishes without a change ships nothing. One resumed after a review that changes nothing gets feedback (a strike), not a second request for the same review. | hook |
 
@@ -51,7 +52,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 20 | Two verdicts only: approve or request changes, with comments. No comment-only review. | verdict format, forge tool verbs |
+| 20 | Two verdicts only: approve or request changes. A request lists one line per change that must be made (`- <file>: <change>`, at most 8); an approval is its first line alone. No summary, no praise, no optional remarks. No comment-only review. | `reviewer.md` (the form), verdict format and forge tool verbs (what is posted) |
 | 21 | The reviewer reads the review packet `.claude/wf/review/t<N>.md` (the forge's diff of the PR and the worktree with the branch's files), written by the hook. Its verdict is line 1 of its final message (`verdict: approve` or `verdict: request-changes`), the comments follow; request-changes needs comments. | hook |
 | 22 | A review is bound to the head the packet was written for (kept in the state folder); a moved head is refused. | hook, forge tool |
 | 23 | An approval first updates a PR that fell behind `main` (a new head would dismiss the approval). | hook |

@@ -42,9 +42,9 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
 | **review packet** | `.claude/wf/review/t<N>.md`, written by the hook when a PR waits for its review: the PR, its head, the forge's diff and the worktree that holds the branch's files. Agents read it; only the hook writes it. The head it was written for is kept in the state folder. |
 | **pipeline message** | What the hook has to say to the operator (the PR, CI, the next step). Shown on the user's screen and handed to the agent, which ends its turn with it, since only an agent's final answer reaches the operator's session. |
-| **final message** | The last answer of a subagent; Claude Code hands it to the hook. The developer's first line becomes the commit subject; the reviewer's first line is its verdict. |
+| **final message** | The last answer of a subagent; Claude Code hands it to the hook. The developer's is one line, the commit subject and PR title; the reviewer's is its verdict. |
 | **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
-| **verdict** | `verdict: approve` or `verdict: request-changes`, line 1 of the reviewer's final message, comments after. Nothing else exists. |
+| **verdict** | `verdict: approve` (alone) or `verdict: request-changes` followed by one `- <file>: <change>` line per required change, at most 8: the reviewer's whole final message. Nothing else exists. |
 
 ## Pipeline
 

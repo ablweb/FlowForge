@@ -181,3 +181,25 @@ is output: the developer writes the same amount of code and the reviewer the sam
 Differences between run 6 and run 7 of up to 10 % per agent are within what two runs of the same setup showed (runs 5 and 6); the
 −5.5 % is within it. One possible cost of the targets: task 4's developer, whose targets did not include `docs/`, left a line in
 `docs/usage.md` stale, and the review asked for it (a hypothesis, one case).
+
+## Run 8: formatter step and a project `CLAUDE.md` without lint, coverage and `make ci-fast` lines (2026-11-10, `data/bench-last.txt`)
+
+All six PRs merged, every CI run green at the first push, tasks 2, 3, 4 and 6 approved at the first review (no change round). From PR
+opened to merged: 10 s (task 1) and 39 to 52 s. No quick-check feedback in any agent (none in runs 6 and 7 either, so the formatter has
+nothing to show yet).
+
+| Agents, five tasks | T2 | Run 6 | Run 7 | Run 8 |
+|---|---|---|---|---|
+| Cost | $0.340 | $0.562 | $0.603 (a change round, about $0.066) | **$0.522** |
+| Requests | 47 | 57 | 61 | 54 |
+| Output tokens | 11.7k | 30.9k | 32.1k | 28.0k |
+| of which code, tests, docs (Edit/Write) | 1.5k | 11.0k | 10.0k | 8.9k |
+| of which final answers and verdicts | 2.7k | 9.0k | 8.2k | 7.7k |
+| Added lines / files, task 6 | 46 / 3 | 98 / 6 | 104 / 6 | 99 / 6 |
+| Added lines / files, task 4 | 8 / 3 | 28 / 6 | 38 / 6 | 31 / 6 |
+
+What it shows: run 8 is 7 % below run 6 and 13 % below run 7 in output tokens, which is inside the spread seen between runs of the same
+setup. The code the developers write did not shrink: the same number of files and added lines as in runs 6 and 7 (task 6: 99 lines in 6
+files against T2's 46 in 3). Removing "coverage must stay at 100 %" and the lint rules from `CLAUDE.md` therefore did not make the
+agents write less. The output stays at about 2.4 times T2's; the open candidates are the missing shell (no run-and-patch loop), the
+agents reading the whole tree and updating docs and golden files they see, and the length of reviews and final reports.

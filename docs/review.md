@@ -121,3 +121,20 @@ Do not read it as a regression or an improvement yet:
 - One run, no spread. A clean run with the fixed environment is needed before the figure is compared with T2.
 - Token columns in `bench-last.txt` are sums over requests (each request re-reads the cached context); they are not context sizes.
 The operator is not measured: its work is the user's overhead (RULES 32).
+
+## Run 5: through the app, clean environment (2026-11-09, `data/bench-last.txt`)
+
+Run 4 was cancelled after task 2: Claude Code does not fetch `origin/main` before cutting a worktree (the checkout's reflog showed
+no fetch), so task 3, which builds on task 2, started without `truncate()`. `before-agent.sh` (a `PreToolUse` hook on the Agent
+tool) now puts the forge's `main` into the checkout first (rule 23b), and the reviewer's approval waits for the merge.
+
+Run 5 on the recreated sample: tasks 1 to 4 merged (PRs #2 to #5, CI green at the first push, tasks 2 to 4 approved at the first
+review), task 3 worked from the merged task 2. **Task 6 did not merge**: the reviewer asked for an end-to-end test of `--top`
+through `python -m wordtools` (a good finding), the pipeline's message to the operator carried only the verdict, the operator told
+the developer to read the comments on the PR, and the developer, which has no way to the forge, could not. Its finish without a
+change started the same review again, three times, at the same head. Agents: developer 5 sessions $0.373, reviewer 6 sessions
+$0.393, together $0.766 (79 requests); tasks 1 to 4 alone cost $0.378. The T2 baseline ($0.340 for five tasks, task 6 included) is not comparable until task 6 merges.
+
+Fixed after the run: the request-changes message carries the reviewer's comments (the operator hands them over as they are), and a
+developer resumed after a review that changes nothing gets feedback instead of a second review of the same head (rules 14, 24).
+The numbers above include that gap; a run 6 with the fixes is open.

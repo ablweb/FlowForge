@@ -1,5 +1,5 @@
 #!/bin/bash
-# bench.sh prepare | collect [CHECKOUT]: the benchmark of the workflow, run through the app as a user would (no `claude -p`): one
+# bench.sh prepare | prompt | collect [CHECKOUT]: the benchmark of the workflow, run through the app as a user would (no `claude -p`): one
 # operator session hands the seeded tasks to the agents. CHECKOUT defaults to ~/Projects/wf-bench (made by prepare).
 #   prepare  recreates sample-app and sample-tasks from wf.yml, lands task 5 itself (class C: the operator's change, no model),
 #            makes the operator checkout and prints the operator prompt. Then open a session in CHECKOUT, default permission mode,
@@ -14,6 +14,22 @@ cmd=${1:-}; CO=${2:-$HOME/Projects/wf-bench}; P=$STATE/bench; mkdir -p "$P"
 owner=$(cfg get repos.app.owner); APP=$owner/$(cfg get sample.app) TASKS=$owner/$(cfg get sample.tasks)
 AGENT_TASKS="1 2 3 4 6"   # task 5 is class C: landed by prepare
 
+operator_prompt() { # the prompt the operator session is given
+cat <<EOF
+You are the operator of this project. Hand the tasks below to the agents, one task at a time, in this order. For each task:
+start the developer subagent (subagent_type developer) with exactly the prompt given and wait for it. Its finish shows the
+pipeline's message: if it says the PR needs a review, start the reviewer (subagent_type reviewer) with exactly 'Review task #N.'
+(N the task number) and wait for it. If the reviewer requests changes, send its comments to the same developer with SendMessage,
+then start a new reviewer the same way; at most 2 such rounds. Do not read or edit files yourself, and do not do the pipeline's
+work. Finish with one line per task: the number, the PR and the outcome.
+EOF
+for n in $AGENT_TASKS; do
+  i=$(api operator GET "/repos/$TASKS/issues/$n")
+  printf '\nTask #%s (%s), developer prompt:\nTask #%s: %s. %s\n' "$n" "$(jq -r '[.labels[].name | select(startswith("risk:"))] | first' <<<"$i")" \
+    "$n" "$(jq -r .title <<<"$i")" "$(jq -r .body <<<"$i")"
+done
+}
+
 case $cmd in
   prepare)
     [ ! -e "$CO" ] || [ -e "$CO/.git/wf-bench" ] || { say "bench: $CO exists and is not a bench checkout; give another path"; exit 2; }
@@ -25,19 +41,9 @@ case $cmd in
     "$WF_ROOT/wf/land.sh" -C "$CO" --closes 5 "ci: raise the job timeout to 15 minutes" .forgejo/workflows/ci.yml >/dev/null || { say "bench: task 5 not landed"; exit 1; }
     git -C "$CO" checkout -q -- . && git_as operator -C "$CO" pull -q --ff-only origin main
     date +%s >"$P/start"; echo "$CO" >"$P/checkout"
-    cat <<EOF
-You are the operator of this project. Hand the tasks below to the agents, one task at a time, in this order. For each task:
-start the developer subagent (subagent_type developer) with exactly the prompt given and wait for it. Its finish shows the
-pipeline's message: if it says the PR needs a review, start the reviewer (subagent_type reviewer) with exactly 'Review task #N.'
-(N the task number) and wait for it. If the reviewer requests changes, send its comments to the same developer with SendMessage,
-then start a new reviewer the same way; at most 2 such rounds. Do not read or edit files yourself, and do not do the pipeline's
-work. Finish with one line per task: the number, the PR and the outcome.
-EOF
-    for n in $AGENT_TASKS; do
-      i=$(api operator GET "/repos/$TASKS/issues/$n")
-      printf '\nTask #%s (%s), developer prompt:\nTask #%s: %s. %s\n' "$n" "$(jq -r '[.labels[].name | select(startswith("risk:"))] | first' <<<"$i")" \
-        "$n" "$(jq -r .title <<<"$i")" "$(jq -r .body <<<"$i")"
-    done;;
+    operator_prompt;;
+
+  prompt) operator_prompt;;   # the operator prompt again
 
   collect)
     start=$(cat "$P/start") && CO=$(cat "$P/checkout") || { say "bench: run prepare first"; exit 2; }
@@ -80,5 +86,5 @@ EOF
     printf '# bench.sh, %s, operator session %s\n' "$(date +%F)" "$(basename "$main" .jsonl)" | cat - "$WF_ROOT/docs/data/bench-last.txt" >"$P/t" && mv "$P/t" "$WF_ROOT/docs/data/bench-last.txt"
     cat "$WF_ROOT/docs/data/bench-last.txt";;
 
-  *) say "usage: bench.sh prepare|collect [CHECKOUT]"; exit 2;;
+  *) say "usage: bench.sh prepare|prompt|collect [CHECKOUT]"; exit 2;;
 esac

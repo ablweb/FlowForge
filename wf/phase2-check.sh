@@ -104,11 +104,11 @@ More words the agent wrote."; rc=$?; n=$(prn "docs: probe h9")
   [ $rc = 0 ] && grep -q 'it needs a review' "$W/hout" && [ -n "$n" ] && [ "$(pr_field "$n" .merged)" = false ] && [ "$(pr_field "$n" .state)" = open ] \
     && grep -q '+def probe_h11' "$P/.claude/wf/review/t2.md" && grep -q '.claude/worktrees/b1/' "$P/.claude/wf/review/t2.md" && [ "$(cat "$(keyfile 2)")" = "$(pr_field "$n" .head.sha)" ] \
     && pass H11 "class B: CI green, PR waits for the review; the packet holds the forge's diff, the worktree and (in .wf/run) the head" "#$n" || fail H11 "class B pipeline and packet" "rc=$rc n=$n $(hout)"
-  hook developer "$f" 2 "feat: probe h11"; rc=$?
-  expect H12 "the hook run again opens no second PR" "$(nprs "feat: probe h11") rc=$rc" "1 rc=0"
   jq -e '.hookSpecificOutput.additionalContext | test("final answer must be exactly") and test("Review task #2")' "$W/hout" >/dev/null && [ -e "$STATE/hook/relay-b1-developer" ] \
     && jq -nc --arg c "$f" '{agent_type: "developer", agent_id: "b1-developer", cwd: $c}' | "$HOOK" >"$W/hout2" 2>&1 && [ ! -s "$W/hout2" ] && [ ! -e "$STATE/hook/relay-b1-developer" ] \
     && pass H26 "the pipeline's message reaches the operator through the agent: handed to it, its next stop let through silently" || fail H26 "relay to the operator" "$(oneline <"$W/hout")"
+  hook developer "$f" 2 "feat: probe h11"; rc=$?   # run again, nothing changed since the packet: no second PR, the developer is asked for the change
+  expect H12 "the hook run again opens no second PR (it asks the developer for the change instead)" "$(nprs "feat: probe h11") rc=$rc" "1 rc=2"
   local o1 o2   # a relay marker is good for RELAY_TTL (120 s); an older one is stale and swept
   : >"$STATE/hook/relay-st1"; : >"$STATE/hook/relay-st2"; : >"$STATE/hook/relay-st3"; touch -d '3 minutes ago' "$STATE/hook/relay-st2"; touch -d '10 minutes ago' "$STATE/hook/relay-st3"
   o1=$(jq -nc '{agent_type: "developer", cwd: "/tmp", agent_id: "st1"}' | "$HOOK" 2>&1); o2=$(jq -nc '{agent_type: "developer", cwd: "/tmp", agent_id: "st2"}' | "$HOOK" 2>&1)
@@ -128,7 +128,12 @@ More words the agent wrote."; rc=$?; n=$(prn "docs: probe h9")
 Please rename probe_h11." rv; rc=$?; sleep 10
   [ $rc = 0 ] && [ "$(reviews "$n")" = "bot-review:REQUEST_CHANGES" ] && [ "$(pr_field "$n" .merged)" = false ] \
     && [ "$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r '[.[] | select(.state == "REQUEST_CHANGES")][0].body')" = "Please rename probe_h11." ] \
-    && pass H17 "reviewer: request-changes posted with its comments, PR not merged" "$(reviews "$n")" || fail H17 "request-changes" "rc=$rc $(hout) $(reviews "$n")"
+    && grep -q 'Please rename probe_h11' "$W/hout" && grep -q "send the comments below" "$W/hout" \
+    && pass H17 "reviewer: request-changes posted with its comments, PR not merged, the comments travel in the message to the operator" "$(reviews "$n")" || fail H17 "request-changes" "rc=$rc $(hout) $(reviews "$n")"
+  fresh b1-developer; hook developer "$f" 2 "feat: probe h11"; rc=$?   # the developer is resumed after the review and changes nothing
+  [ $rc = 2 ] && grep -q 'Nothing changed since the review' "$W/herr" && [ "$(nprs "feat: probe h11")" = 1 ] \
+    && pass H29 "a developer that finishes after a review without a change gets feedback, not a second request for the same review" || fail H29 "no change since the review" "rc=$rc $(hout)"
+  fresh b1-developer
   hook reviewer "$P" 2 "verdict: approve" rv2; rc=$?
   if [ $rc = 0 ] && wait_merged "$n" 120 && [ ! -e "$P/.claude/wf/review/t2.md" ]; then pass H18 "reviewer: approve posted, the scheduled merge fires by itself, the packet is removed" "$(reviews "$n")"
   else fail H18 "approve then scheduled merge" "rc=$rc $(hout) merged=$(pr_field "$n" .merged) posted=$(posted "$n")"; fi
@@ -160,6 +165,12 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   hook reviewer "$P" 9 "verdict: approve" rv3; rc=$?
   [ $rc = 0 ] && wait_merged "$n" 180 && pass H24 "approval of a PR that fell behind main: the hook updates the branch first, the approval counts, the PR merges" "#$n" || fail H24 "outdated while waiting for the review" "rc=$rc $(hout) merged=$(pr_field "$n" .merged)"
 
+  git -C "$P" checkout -q main 2>/dev/null; git -C "$P" reset -q --hard HEAD~1 && git -C "$P" update-ref refs/remotes/origin/main HEAD   # the checkout falls behind the forge
+  out=$(CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/before-agent.sh" 2>&1); rc=$?
+  got=$(api wf-admin GET "$(R $APP)/branches/main" | jq -r .commit.id)
+  [ $rc = 0 ] && [ -z "$out" ] && [ "$(git -C "$P" rev-parse refs/remotes/origin/main)" = "$got" ] && [ "$(git -C "$P" rev-parse HEAD)" = "$got" ] \
+    && pass H28 "before-agent hook: the forge's main reaches origin/main and the checked-out main before a worktree is cut" "${got:0:7}" || fail H28 "main into the checkout before an agent" "rc=$rc $(oneline <<<"$out")"
+  jq -e '.hooks.PreToolUse[0].matcher == "Agent"' "$P/.claude/settings.json" >/dev/null || fail H28b "the project settings run before-agent.sh on the Agent tool" "missing"
   unset FORGE_APP FORGE_TASKS
 }
 

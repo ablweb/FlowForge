@@ -125,11 +125,13 @@ def claude_project(p):
     allow, deny = zone_rules(p)
     # the pipeline lives in the project (.claude/hooks); a missing hook is the operator's problem: tell the operator, let the agent stop
     cmd = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh" || echo \'{"systemMessage": "pipeline not started: .claude/hooks/agent-done.sh is missing, run wf/mount.sh"}\''
+    before = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/before-agent.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/before-agent.sh" || true'
     hook = {"type": "command", "command": cmd, "timeout": 360}   # the hook ends by itself within 240 s (WAIT in agent-done.sh); this only kills a hung one
     settings = {
         "autoMemoryEnabled": False,
         "permissions": {"deny": deny, "allow": allow},   # an agent (permissionMode dontAsk) gets nothing else
-        "hooks": {"SubagentStop": [{"hooks": [hook]}]},
+        "hooks": {"SubagentStop": [{"hooks": [hook]}],
+                  "PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": before, "timeout": 60}]}]},   # main into the checkout before a worktree is cut
     }
     return json.dumps(settings, indent=2)
 

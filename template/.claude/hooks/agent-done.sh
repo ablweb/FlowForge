@@ -27,7 +27,7 @@ tell() {
   if [ -n "${relay:-}" ]; then
     : >"$relay"
     jq -nc --arg m "[pipeline] $1" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SubagentStop", additionalContext:
-      ("The pipeline has finished. Your final answer must be exactly the next line, nothing else:\n" + $m)}}'
+      ("The pipeline has finished. Your final answer must be exactly the text below, nothing else:\n" + $m)}}'
   else jq -nc --arg m "[pipeline] $1" '{systemMessage: $m}'; fi
   exit 0; }
 case $type in developer|reviewer) ;; *) exit 0;; esac
@@ -89,6 +89,8 @@ developer() {
       -c "user.email=bot-dev@$EMAIL_DOMAIN" commit -q -m "${subj:-task $n}" ||
       tell "pipeline stopped: commit failed in $top"
   elif [ "$cur" != "$b" ]; then exit 0   # nothing changed, nothing to ship
+  elif [ -f "$ST/$key.head" ] && [ "$(git rev-parse HEAD)" = "$(cat "$ST/$key.head")" ]; then   # resumed after a review, no new change: do not ask for the same review again
+    strike "Nothing changed since the review of task $n (the PR is still at ${cur:+$(git rev-parse --short HEAD)}). Address the reviewer's comments as the operator gave them to you: change the files, then finish again. If you were given no comments, say so in your final message."
   fi
   out=$("$FORGE" dev sync 2>&1); rc=$?   # a branch cut from an older main would be blocked at the merge
   [ $rc = 3 ] && reapply; [ $rc = 0 ] || tell "pipeline stopped (task $n): $out"
@@ -160,9 +162,14 @@ reviewer() {
   out=$("$FORGE" review "$v" "$pr" "$sha" - <<<"$body" 2>&1) || tell "review of task $n not posted: $out"
   if [ "$v" = approve ]; then
     rm -f "$ST/$key.head" "$packet"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do merged "$pr" && break; sleep 3; done   # the forge merges within seconds when CI is green: report it when it has, so a task that builds on this one starts after
+    merged "$pr" && done_ "PR #$pr (task $n): $out. Merged."
     done_ "PR #$pr (task $n): $out. The forge merges it when CI is green."
   fi
-  done_ "PR #$pr (task $n): $out. Next: send the reviewer's comments to the same developer (SendMessage), then start a new reviewer with 'Review task #$n.'"
+  # the developer has no way to the forge, so the comments travel in the message: the operator hands them over as they are
+  done_ "PR #$pr (task $n): $out. Next: send the comments below, as they are, to the same developer (SendMessage), then start a new reviewer with 'Review task #$n.'
+Reviewer's comments:
+${body:0:3000}"
 }
 
 "$type"

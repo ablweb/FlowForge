@@ -67,6 +67,7 @@ bootstrap and `land.sh` mount the template on it when they push it, so the forge
 | `.claude/settings.json` | Generated from `.claude/wf.json` (`mount.sh`, `apply.sh`). The agent zone (allow-list and the deny rules for class C and `.git`) and the `SubagentStop` hook. No sandbox. |
 | `.claude/skills/wf-operator/SKILL.md` | The operator's instructions: prompt formats, routing by class, what to do on each `[pipeline]` message, the request-changes loop, the tools (`land`, `apply`, `upgrade`, `task`). Operator-only: agents do not load skills, and `.claude/**` is denied to them. |
 | `.claude/hooks/agent-done.sh` | The pipeline hook (see [GLOSSARY](GLOSSARY.md)): runs when a subagent finishes. Commits the developer's changes, runs the pipeline, writes the review packet, posts the reviewer's verdict. |
+| `.claude/hooks/before-agent.sh` | `PreToolUse` hook on the Agent tool of the operator's session: `forge dev fetch-main` puts the forge's `main` into the checkout before a worktree is cut. |
 | `.claude/hooks/forge` | The forge tool: a fixed list of verbs (`sync`, `push`, `pr-open`, `automerge`, `pr-behind`, `update-branch`, `approve`, `request-changes`, `ci-wait`, `ci-log` …). Called by the hook only, never by an agent. |
 | `.claude/hooks/jail.sh` | Runs a command in a bubblewrap jail: read-only filesystem, writable worktree, no network, no home folder, the state folder hidden wherever it is. |
 | `.claude/hooks/lib.sh`, `paths.py` | Token handling, API and git helpers; the risk class of a path. |
@@ -98,6 +99,7 @@ bootstrap and `land.sh` mount the template on it when they push it, so the forge
 | Project settings (`.claude/settings.json`, generated) | `autoMemoryEnabled` | `false` |
 | | `permissions.allow` | `Read` and `Edit` of the agent classes' globs (`src/**`, `tests/**`, `docs/**`, `*.md`), each in the checkout and in `.claude/worktrees/*/`; `Read` of those folders themselves (Glob and Grep check them) and of `.claude/wf/review/**`. Nothing else: an agent (`dontAsk`) is refused the rest, the operator is asked |
 | | `permissions.deny` | `Read` and `Edit` of every class C path and of `.git`, in the checkout and in `.claude/worktrees/*/` (inside the project reads are allowed by default, so infrastructure is closed by name) |
+| | `hooks.PreToolUse` (matcher `Agent`) | `$CLAUDE_PROJECT_DIR/.claude/hooks/before-agent.sh`, timeout 60 s |
 | | `hooks.SubagentStop` | `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`, timeout 360 s (it ends by itself within 240 s); a missing hook prints a message to the operator |
 | Session used by the benchmark | a session opened in the bench checkout from the app, default permission mode, model `claude-sonnet-5-5` | the operator's own; the agents inherit its model |
 | Available, not used | agent-file fields `maxTurns`, `skills`, `mcpServers`, `memory`, `background`, `omitClaudeMd`, `hooks`, `autoCompactWindow`, `initialPrompt`; settings `agent`, `claudeMdExcludes` | |

@@ -2,7 +2,7 @@
 # forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (agent-done.sh next to it), never by an
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
 # review-request edit, no comment-only review. Tokens stay in the state folder (lib.sh).
-#   forge dev    sync | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | pr-show N
+#   forge dev    sync | fetch-main | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | pr-show N
 #                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-review | task-comment N FILE
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE|-] | request-changes N SHA FILE|-
 # Verbs that touch local state (push, pr-open, FILE arguments) only work inside a managed checkout (FORGE_WORK, default
@@ -81,6 +81,16 @@ case $role/$verb in
     elif git rebase -q refs/wf/main >/dev/null 2>&1; then echo "rebased onto main"
     else files=$(git diff --name-only --diff-filter=U | tr '\n' ' '); git rebase --abort >/dev/null 2>&1
       say "forge: main moved and the branch conflicts with it (${files% }); the rebase was undone"; exit 3; fi;;
+  dev/fetch-main)   # the forge's main into the project checkout (origin/main, and main itself when it is checked out and clean): Claude Code cuts a
+    # subagent's worktree from origin/main and was seen not to fetch it first, so a task that needs a merged one started on stale code
+    c=$(git rev-parse --show-toplevel 2>/dev/null) && [ "$(realpath -e -- "$c")" = "$(realpath -m -- "$WORK")" ] || die "run it in the project checkout (FORGE_WORK)"
+    t=$(mktemp -d "$STATE/fetch.XXXXXX"); trap 'rm -f "$BODY"; rm -rf "$t"' EXIT
+    git init -q --bare "$t" && git_as "$U" -C "$t" fetch -q "$BASE/$APP.git" main:refs/heads/main || die "cannot read main"
+    git -C "$c" fetch -q "$t" +refs/heads/main:refs/remotes/origin/main || die "cannot bring main into the checkout"
+    if [ "$(git -C "$c" symbolic-ref --short HEAD 2>/dev/null)" = main ] && [ -z "$(git -C "$c" status --porcelain --untracked-files=no)" ]; then
+      git -C "$c" merge -q --ff-only refs/remotes/origin/main >/dev/null 2>&1 || true
+    fi
+    echo "main at $(git -C "$c" rev-parse --short refs/remotes/origin/main)";;
   dev/update-branch)   # prints updated or current; the merge commit is made by the forge as bot-dev
     num "${1:-}"; code=$(api_raw "$U" POST "/repos/$APP/pulls/$1/update?style=merge")
     if [ "${code:0:1}" = 2 ]; then echo updated

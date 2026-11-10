@@ -1,12 +1,12 @@
-# bench.sh, 2026-11-09, operator session a8f576f8-a1d1-4631-8ee8-191481c4bd95
-task       risk      pr        state                ci_runs     reviews         dev_requests        dev_cost            rev_requests  rev_cost
-1          risk:A    2         merged by bot-merge  1           -               4                   0.024               0             0
-2          risk:B    3         merged by bot-merge  1           APPROVED        7                   0.0565              6             0.0506
-3          risk:B    4         merged by bot-merge  1           APPROVED        13                  0.1138              6             0.0721
-4          risk:B    5         merged by bot-merge  1           APPROVED        9                   0.0925              7             0.0447
-5          risk:C    1         merged by operator   1           -               0                   0                   0             0
-6          risk:B    6         merged by bot-merge  1           APPROVED        11                  0.156               9             0.0785
-role       sessions  requests  input_sum            output_sum  cache_read_sum  cache_write_5m_sum  cache_write_1h_sum  cost_usd      
-developer  6         44        102                  25406       384805          60035               0                   0.4428        
-reviewer   4         28        64                   12289       212062          40669               0                   0.2459        
-agents     10        72        166                  37695       596867          100704              0                   0.6887        
+# bench.sh, 2026-11-09, operator session b03c42ba-f28c-4a36-a4e2-61d4f1f8b953
+task       risk      pr        state                ci_runs     reviews                                                          dev_requests        dev_cost            rev_requests  rev_cost
+1          risk:A    2         merged by bot-merge  1           -                                                                4                   0.0245              0             0
+2          risk:B    3         merged by bot-merge  1           APPROVED                                                         7                   0.0573              6             0.0514
+3          risk:B    4         merged by bot-merge  1           APPROVED                                                         8                   0.0764              6             0.0549
+4          risk:B    5         merged by bot-merge  1           APPROVED                                                         6                   0.0714              6             0.0422
+5          risk:C    1         merged by operator   1           -                                                                0                   0                   0             0
+6          risk:B    6         open                 1           REQUEST_CHANGES>REQUEST_CHANGES>REQUEST_CHANGES>REQUEST_CHANGES  13                  0.1439              23            0.2439
+role       sessions  requests  input_sum            output_sum  cache_read_sum                                                   cache_write_5m_sum  cache_write_1h_sum  cost_usd      
+developer  5         38        94                   21762       348808                                                           48289               0                   0.3734        
+reviewer   6         41        100                  21891       349269                                                           55394               0                   0.3925        
+agents     11        79        194                  43653       698077                                                           103683              0                   0.7659        

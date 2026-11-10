@@ -17,14 +17,15 @@ H08   PASS  five rounds of feedback, then the hook gives up and tells the operat
 H09   PASS  class A: the hook commits as bot-dev with the agent's first line as subj #1
 H10   PASS  class A: merged by bot-merge on its own, branch deleted, task closed     labels: status:in-review
 H11   PASS  class B: CI green, PR waits for the review; the packet holds the forge's #2
-H12   PASS  the hook run again opens no second PR                                    1 rc=0
 H26   PASS  the pipeline's message reaches the operator through the agent: handed to 
+H12   PASS  the hook run again opens no second PR (it asks the developer for the cha 1 rc=2
 H27   PASS  relay marker: a fresh one lets the agent stop, a stale one is ignored (t 
 H13   PASS  reviewer whose final message has no verdict line: feedback, nothing post 
 H14   PASS  reviewer of a task without a packet: the operator is told, nothing poste 
 H15   PASS  request-changes without comments: feedback, nothing posted               
 H16   PASS  a verdict on a head other than the PR's is refused (the review is bound  
-H17   PASS  reviewer: request-changes posted with its comments, PR not merged        bot-review:REQUEST_CHANGES
+H17   PASS  reviewer: request-changes posted with its comments, PR not merged, the c bot-review:REQUEST_CHANGES
+H29   PASS  a developer that finishes after a review without a change gets feedback, 
 H18   PASS  reviewer: approve posted, the scheduled merge fires by itself, the packe bot-review:REQUEST_CHANGES bot-review:APPROVED
 H19   PASS  red CI (slow test): the log comes back to the developer                  FAIL: test_slow (test_cli_golden.Slowh19Test.test_slow) 
 H20   PASS  after the fix (files only, the hook commits): CI green, same PR          #3
@@ -34,6 +35,7 @@ H07   PASS  conflict markers left in a file: feedback, nothing committed
 H22b  PASS  after the markers are resolved (files only): committed on main, CI green #4
 H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #5
 H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #6
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 4ab42e7
 H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #8 #9
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
@@ -51,4 +53,4 @@ P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and bring
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
 P04   PASS  task.sh creates a task with its labels and prints the developer's prompt Task #1: Add a thing. Do it.
 
-0 checks failed, 49 rows total, 256s
+0 checks failed, 51 rows total, 243s

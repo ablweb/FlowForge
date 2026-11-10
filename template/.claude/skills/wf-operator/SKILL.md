@@ -11,8 +11,8 @@ Start the developer (`subagent_type: developer`) with exactly: `Task #N: <title>
 
 **A `[pipeline]` message** is the hook's word, relayed by the agent that just finished: do what it says, nothing more.
 - "needs a review": start the reviewer (`subagent_type: reviewer`) with exactly `Review task #N.`
-- request-changes: send the reviewer's comments to the same developer (SendMessage), then start a new reviewer. After 2 rounds
-  stop and tell the user.
+- request-changes: the message carries the reviewer's comments; send them as they are to the same developer (SendMessage; the
+  developer cannot read the forge), then start a new reviewer. After 2 rounds stop and tell the user.
 - "pipeline not started", "stopped" or "failed on the network": tell the user what it says; do not work around it.
 - merged, or "the forge merges it": the task is done.
 

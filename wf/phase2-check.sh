@@ -136,6 +136,13 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   [ $rc = 2 ] && grep -q 'Nothing changed since the review' "$W/herr" && [ "$(nprs "feat: probe h11")" = 1 ] \
     && pass H29 "a developer that finishes after a review without a change gets feedback, not a second request for the same review" || fail H29 "no change since the review" "rc=$rc $(hout)"
   fresh b1-developer
+  fresh rv3; hook reviewer "$P" 2 "verdict: request-changes
+- $f/src/wordtools/text.py: rename probe_h11
+- $P/docs/usage.md: mention it" rv3; rc=$?; sleep 3
+  got=$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r '[.[] | select(.state == "REQUEST_CHANGES")] | last | .body')
+  [ $rc = 0 ] && [ "$got" = "- src/wordtools/text.py: rename probe_h11
+- docs/usage.md: mention it" ] && grep -q 'src/wordtools/text.py: rename' "$W/hout" && ! grep -q "$P" "$W/hout" \
+    && pass H31 "a review names files relative to the project root: the worktree and project paths are stripped before it is posted and relayed" || fail H31 "relative paths in a review" "rc=$rc body='$got'"
   hook reviewer "$P" 2 "verdict: approve" rv2; rc=$?
   if [ $rc = 0 ] && wait_merged "$n" 120 && [ ! -e "$P/.claude/wf/review/t2.md" ]; then pass H18 "reviewer: approve posted, the scheduled merge fires by itself, the packet is removed" "$(reviews "$n")"
   else fail H18 "approve then scheduled merge" "rc=$rc $(hout) merged=$(pr_field "$n" .merged) posted=$(posted "$n")"; fi
@@ -254,7 +261,7 @@ scenario_mount() {
   e2=$(echo '{"agent_type":"reviewer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
   sed 's/^tools:.*/tools: Read, Bash/' "$P/.claude/agents/developer.md" >"$P/.claude/agents/developer.md.x"; mv "$P/.claude/agents/developer.md.x" "$P/.claude/agents/developer.md"
   e3=$(echo '{"agent_type":"developer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
-  [[ $e1 == *"Your tools: Read, Edit, Write, Glob, Grep."* && $e1 == *"no shell"* && $e1 == *"target files"* && $e2 == *"Your tools: Read, Glob, Grep."* && $e3 == *"Your tools: Read, Bash."* && $e3 != *"no shell"* ]] \
+  [[ $e1 == *"Your tools: Read, Edit, Write, Glob, Grep."* && $e1 == *"no shell"* && $e1 == *"target files"* && $e1 == *"only if one fails"* && $e2 == *"Your tools: Read, Glob, Grep."* && $e3 == *"Your tools: Read, Bash."* && $e3 != *"no shell"* ]] \
     && [ -z "$(echo '{"agent_type":"Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh")" ] && jq -e '.hooks.SubagentStart[0].matcher == "developer|reviewer"' "$P/.claude/settings.json" >/dev/null \
     && pass M12 "agent-start.sh tells a developer and a reviewer their environment, the tools read from their own agent file; other agents get nothing" || fail M12 "agent environment" "$e1 | $e2 | $e3"
 }

@@ -12,7 +12,6 @@ Raise `ValueError` when `width` is smaller than the suffix.
 ## Acceptance
 
 - [ ] unit tests in `tests/test_text.py` cover every branch
-- [ ] `make ci` is green (coverage threshold included)
 
 ## Out of scope
 

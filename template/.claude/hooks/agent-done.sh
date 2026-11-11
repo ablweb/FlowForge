@@ -151,6 +151,7 @@ reviewer() {
   [ -n "$last" ] || last=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // ""' "$tr" 2>/dev/null)
   v=$(printf '%s\n' "$last" | grep -m1 . | sed -n 's/^[[:space:]*`]*verdict:[[:space:]]*\([a-z-]*\).*/\1/p')
   body=$(printf '%s\n' "$last" | awk 'f; NF && !f {f = 1}')   # everything after the verdict line
+  body=$(FW=$FORGE_WORK python3 -c 'import os, re, sys; fw = os.environ["FW"]; t = sys.stdin.read(); t = re.sub(re.escape(fw) + r"/\.claude/worktrees/[\w-]+/", "", t); sys.stdout.write(t.replace(fw + "/", ""))' <<<"$body")   # paths in a review are relative to the project root
   [[ $v == approve || $v == request-changes ]] || strike "Your final message must start with 'verdict: approve' or 'verdict: request-changes', then your comments."
   [ "$v" = approve ] || [ -n "${body//[[:space:]]/}" ] || strike "request-changes needs your comments after the verdict line."
   [ -f "$ST/$key.head" ] || tell "review of task $n not posted: there is no review packet (the developer's pipeline has not finished)"

@@ -13,6 +13,5 @@ and a message on stderr.
 ## Acceptance
 
 - [ ] a unit test for the common case
-- [ ] `make ci` is green
 
 Reference this task in the PR description as `Closes operator/sample-tasks#<this issue number>`.

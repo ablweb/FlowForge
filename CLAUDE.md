@@ -20,7 +20,7 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 - `wf/phase2-check.sh hook|hookpar|jail|mount|project|all` (all: about 4 minutes): the hook, the jail, mount, apply, setup, task.
 - Never run two check groups at once: they share the scratch repositories. A regression run may be cut short when the user says so.
 - Benchmark: `wf/bench.sh prepare`, one operator session in the app, `wf/bench.sh collect`. Agents only; the operator is not measured.
-  Last run (run 8, 2026-11-10): all tasks merged, agents $0.522 and 54 requests against the T2 baseline $0.340 and 47 (`docs/review.md`).
+  Last run (run 9, 2026-11-10): all tasks merged, agents $0.336 and 58 requests (a change round included) against the T2 baseline $0.340 and 47 (`docs/review.md`).
 
 ## Where things are
 
@@ -31,4 +31,4 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 
 ## Future, not started
 
-Agent SDK dispatcher, automatic review start (see GLOSSARY), a status UI, generated Structurizr DSL, a GitHub host.
+Agent SDK dispatcher, automatic review start and structured agent output (see GLOSSARY), a status UI, generated Structurizr DSL, a GitHub host.

@@ -54,6 +54,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 |---|---|---|
 | 20 | Two verdicts only: approve or request changes. A request lists one line per change that must be made (`- <file>: <change>`, at most 8); an approval is its first line alone. No summary, no praise, no optional remarks. No comment-only review. | `reviewer.md` (the form), verdict format and forge tool verbs (what is posted) |
 | 21 | The reviewer reads the review packet `.claude/wf/review/t<N>.md` (the forge's diff of the PR and the worktree with the branch's files), written by the hook. Its verdict is line 1 of its final message (`verdict: approve` or `verdict: request-changes`), the comments follow; request-changes needs comments. | hook |
+| 21b | A review names files relative to the project root: the hook strips the project and worktree paths from the verdict before posting and relaying it (the file tools themselves take absolute paths, so the agents use them in their calls). | hook |
 | 22 | A review is bound to the head the packet was written for (kept in the state folder); a moved head is refused. | hook, forge tool |
 | 23 | An approval first updates a PR that fell behind `main` (a new head would dismiss the approval). | hook |
 | 23b | Before every Agent call of the operator's session, `before-agent.sh` (a `PreToolUse` hook on the Agent tool) brings the forge's `main` into `origin/main` and the checked-out `main`: Claude Code cuts a worktree from `origin/main` and does not fetch it first (observed), so a task built on a merged one would start on stale code. After an approval the hook waits up to 30 s for the merge and says "Merged." when it has. | hook, `forge dev fetch-main` |
@@ -86,7 +87,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 
 | # | Rule | Enforced by |
 |---|---|---|
-| 33 | In scope: the CI/CD pipeline integrated with Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, automated Structurizr DSL, minimal/full packages, a GitHub host, containers for agents, automatic start of the reviewer (the operator starts it on the pipeline message). | user decision |
+| 33 | In scope: the CI/CD pipeline integrated with Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, automated Structurizr DSL, minimal/full packages, a GitHub host, containers for agents, automatic start of the reviewer (the operator starts it on the pipeline message), structured agent output (the commit message and the verdict are text in a form the agent files ask for). | user decision |
 | 34 | Keep it simple and lean; no new mechanism without a measured need. | user decision |
 | 35 | Docs use only terms defined in the glossary; a new term is added there first. | review of docs |
 | 36 | The project holds the whole template and its own rules, and no machine path: the pipeline scripts in `.claude/hooks/` (the hook is found as `$CLAUDE_PROJECT_DIR/.claude/hooks/agent-done.sh`), its rules in `.claude/wf.json` (repositories, CI commands and image, risk and agent classes). Only the secrets live outside it. | `mount.sh`, `cfg.py` |

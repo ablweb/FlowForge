@@ -203,3 +203,28 @@ setup. The code the developers write did not shrink: the same number of files an
 files against T2's 46 in 3). Removing "coverage must stay at 100 %" and the lint rules from `CLAUDE.md` therefore did not make the
 agents write less. The output stays at about 2.4 times T2's; the open candidates are the missing shell (no run-and-patch loop), the
 agents reading the whole tree and updating docs and golden files they see, and the length of reviews and final reports.
+
+## Run 9: a one-line developer answer and a strict reviewer verdict (2026-11-10, `data/bench-last.txt`)
+
+`developer.md` now says the final message is exactly one line (the commit subject and PR title); `reviewer.md` fixes the verdict
+form (approval: its first line alone; request: one `- <file>: <change>` line per required change, at most 8). All six PRs merged;
+task 6 had one change round (below).
+
+| Agents, five tasks | T2 | Run 6 | Run 7 | Run 8 | Run 9 |
+|---|---|---|---|---|---|
+| Cost | $0.340 | $0.562 | $0.603 | $0.522 | **$0.336** |
+| Requests | 47 | 57 | 61 | 54 | 58 (a change round) |
+| Output tokens | 11.7k | 30.9k | 32.1k | 28.0k | **15.0k** |
+| of which final answers and verdicts | 2.7k | 9.0k | 8.2k | 7.7k | **0.6k** |
+| of which code, tests, docs | 1.5k | 11.0k | 10.0k | 8.9k | 7.7k |
+| of which reading and other tool calls | 7.5k | 9.9k | 11.9k | 10.3k | 5.4k |
+| Final answer, average developer / reviewer | 315 / 273 | | | 562 / 1,230 | **27 / 92** tokens |
+
+What it shows: the cost is back at T2's level (−1 %) with the same number of tasks and a change round included. The final answers
+went from 7.7k to 0.6k tokens; the 2.7k of output spent between tool calls halved too (5.4k against 10.3k), plausibly because the
+one-line rule also removed the commentary the developers wrote around their calls (not checked). The code the agents write fell
+by 14 % only: it is now the largest part of the output. One run each: a difference of 10 % between runs is within the observed spread.
+
+The change round: the reviewer asked for `docs/usage.md` to document `--top`, one line, as the form demands. The task's target
+(`src/wordtools/, tests/`) excluded `docs/`, so the developer left it; it is the second time (run 7, task 4) that a docs line outside
+the targets was requested in review. The round cost about $0.13 for task 6 (two developer and two reviewer sessions of work).

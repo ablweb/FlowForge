@@ -26,7 +26,8 @@ H15   PASS  request-changes without comments: feedback, nothing posted
 H16   PASS  a verdict on a head other than the PR's is refused (the review is bound  
 H17   PASS  reviewer: request-changes posted with its comments, PR not merged, the c bot-review:REQUEST_CHANGES
 H29   PASS  a developer that finishes after a review without a change gets feedback, 
-H18   PASS  reviewer: approve posted, the scheduled merge fires by itself, the packe bot-review:REQUEST_CHANGES bot-review:APPROVED
+H31   PASS  a review names files relative to the project root: the worktree and proj 
+H18   PASS  reviewer: approve posted, the scheduled merge fires by itself, the packe bot-review:REQUEST_CHANGES bot-review:REQUEST_CHANGES bot-review:APPROVED
 H19   PASS  red CI (slow test): the log comes back to the developer                  FAIL: test_slow (test_cli_golden.Slowh19Test.test_slow) 
 H20   PASS  after the fix (files only, the hook commits): CI green, same PR          #3
 H21   PASS  the merge scheduled in round 1 still fires after the fix push            
@@ -36,7 +37,7 @@ H22b  PASS  after the markers are resolved (files only): committed on main, CI g
 H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #5
 H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #6
 H30   PASS  the project's formatter runs on the changed files before the check: trai 
-H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 32a375a
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 2567555
 H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #9 #10
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
@@ -55,4 +56,4 @@ P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and bring
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
 P04   PASS  task.sh needs a target: none or a missing one is refused, the risk follo Task #1: Add a thing. Target: README.md
 
-0 checks failed, 53 rows total, 284s
+0 checks failed, 54 rows total, 285s

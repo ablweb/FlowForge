@@ -10,7 +10,6 @@ The README usage section says "recieve". Fix the spelling.
 ## Acceptance
 
 - [ ] README.md says "receive"; nothing else changes
-- [ ] `make ci` is green
 
 ## Out of scope
 

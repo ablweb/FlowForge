@@ -19,6 +19,6 @@ Your final message is the verdict, in exactly one of these two forms and nothing
     - <file>: <what must change, in one line>
     - <file>: <what must change, in one line>
 
-One line per change that must be made before the merge, at most 8. No summary of what you checked, no praise, no optional
+One line per change that must be made before the merge, at most 8; file names relative to the project root (`docs/usage.md`). No summary of what you checked, no praise, no optional
 remarks, no explanation of what you could not run. An approval is its first line alone. The review is posted by itself. There is
 no other outcome.

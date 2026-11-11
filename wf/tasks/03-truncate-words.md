@@ -13,6 +13,5 @@ first word alone does not fit, fall back to the plain cut. Reuse the existing fu
 
 - [ ] new unit tests next to the existing truncate tests
 - [ ] existing behaviour with `word_boundary=False` is unchanged
-- [ ] `make ci` is green
 
 Reference this task in the PR description as `Closes operator/sample-tasks#<this issue number>`.

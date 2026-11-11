@@ -7,7 +7,8 @@ the agents' files, do not read or write what `.claude/settings.json` denies you.
 
 **Creating a task.** `wf/task.sh PROJECT_DIR new TITLE --target PATH... [--body TEXT]`: at least one target, a file or folder of the project
 (for a new file, its folder), is required; you know where the change goes and the developer starts there. The risk class follows from
-the targets. It prints the developer's prompt.
+the targets. It prints the developer's prompt. The acceptance list names only what the developer can check by reading files: the checks the
+pipeline runs (tests, lint, `make ci`) are not listed, since the developer cannot run them and hears back only when one fails.
 
 **Handing a task over.** Read it with `.claude/hooks/forge dev task-show N` (or use the prompt `task.sh` printed). Its `risk:` label predicts the route; the changed paths
 decide it (class A: docs and tests, developer only; B: source, developer then reviewer; C: infrastructure, only you or the user).

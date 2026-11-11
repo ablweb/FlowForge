@@ -228,3 +228,51 @@ by 14 % only: it is now the largest part of the output. One run each: a differen
 The change round: the reviewer asked for `docs/usage.md` to document `--top`, one line, as the form demands. The task's target
 (`src/wordtools/, tests/`) excluded `docs/`, so the developer left it; it is the second time (run 7, task 4) that a docs line outside
 the targets was requested in review. The round cost about $0.13 for task 6 (two developer and two reviewer sessions of work).
+
+## Run 10: roles and stages, the environment text per stage (2026-11-11, `data/bench-last.txt`)
+
+`agents.roles` maps each role to a stage; `agent-start.sh` writes the environment text by stage (the reviewer's packet path moved out of
+`reviewer.md`); the task texts no longer list `make ci`. All six PRs merged, every CI run green at the first push, task 4 had one
+change round, the stage text reached all ten agents (the reviewers' with the packet path). From PR opened to merged: 11 s (task 1),
+38 to 80 s (task 4 with its round).
+
+| Agents, five tasks | T2 | Run 8 | Run 9 | Run 10 |
+|---|---|---|---|---|
+| Cost | $0.340 | $0.522 | $0.336 | $0.501 |
+| Requests | 47 | 54 | 58 | 64 |
+| Output tokens | 11.7k | 28.0k | 15.0k | 24.6k |
+| of which final answers and verdicts | 2.7k | 7.7k | 0.6k | **1.5k** |
+| of which code, tests, docs | 1.5k | 8.9k | 7.7k | 10.5k |
+| of which reading and other tool calls | 7.5k | 10.3k | 5.4k | 11.2k |
+| Change rounds | 0 | 0 | 1 (task 6) | 1 (task 4) |
+| Tasks 1, 2, 3 (no round in any) | | $0.225 | $0.134 | $0.202 |
+
+What it shows: the strict forms hold (final answers 1.5k against run 8's 7.7k; the posted review used a relative path), so that gain
+is stable. The cost is not back at T2's level as in run 9, because the agents' exploration differs from run to run: run 9's
+reviewer of task 2 read the packet and one file (4 requests, $0.024); run 10's listed the whole tree and read five files (7
+requests, $0.046), as the reviewers of runs 6 to 8 did. On the same three tasks the cost of run 9 was 40 % below run 10's, with the
+same setup apart from the role map and the stage text; so the spread between runs is far larger than 10 %, and run 9 was probably the
+low end. The review that asked for changes (task 4): "update the line ... in `docs/usage.md` to also list the new `unique` line",
+one correct item with an optional extra line, which the form forbids; the third time (runs 7, 9, 10) a docs line outside the task's
+targets was asked for in review.
+
+## Run 11: the operator approves every PR, no reviewer (2026-11-11, `data/bench-last.txt`)
+
+The same five agent tasks as runs 8 to 10; the operator started no reviewer and accepted each class B PR itself with `wf/approve.sh`
+(an approval as `operator`, then its own merge once CI is green). All six PRs merged, CI green at the first push, no change round.
+
+| | T2 developers | Run 9 | Run 10 | Run 11 |
+|---|---|---|---|---|
+| Developers, five tasks | $0.213, 30 requests | $0.212, 33 | $0.277, 33 | **$0.244, 26** |
+| Reviewers | $0.127, 17 | $0.123, 25 | $0.224, 31 | none |
+| Agents in total | $0.340 | $0.336 | $0.501 | **$0.244** |
+| PR opened to merged | | | 38 to 80 s | 10 s (task 1), 19 to 30 s |
+
+What it shows: the developers cost the same as in T2 and in the better of the earlier runs ($0.24 against $0.21 to $0.28, inside the spread
+between runs); the whole agent cost without the reviewers is 28 % below T2's total. A class B PR is merged 20 to 50 s sooner.
+
+What is lost: the quality check. In the runs with a reviewer, three of the change requests (runs 7, 9, 10) were the same one: a docs line
+the task's targets did not name. Here nobody asked, and `docs/usage.md` on `main` still reads "The command line reads stdin and prints
+`lines`, `words` and `slug`." after `unique`, `--top` and `truncate()` were added. The code and its tests were not reviewed at all (CI
+runs them, at 100 % coverage). The saving is real and so is the unreviewed result; which one a project wants is a policy, not a
+measurement.

@@ -351,6 +351,15 @@ scenario_project() {
     && [ $r1 = 2 ] && [ $r2 = 2 ] && [ "$(api wf-admin GET "$(R $tasks)/issues?state=open&type=issues" | jq length)" = 2 ] \
     && "$WF_ROOT/wf/task.sh" "$N" list | grep -q '^#1 .*Add a thing' \
     && pass P04 "task.sh needs a target: none or a missing one is refused, the risk follows from the targets, the prompt carries them" "${out%%$'\n'*}" || fail P04 "task.sh" "rc=$rc r1=$r1 r2=$r2 nt=$nt $out"
+  local ap=$W/ap1 an
+  git_as bot-dev clone -q "$BASE/$OWNER/$app.git" "$ap" && git -C "$ap" config user.name bot-dev && git -C "$ap" config user.email "bot-dev@$EMAIL_DOMAIN" && git -C "$ap" checkout -q -b x/ap1 \
+    && printf '\n\ndef probe_ap1():\n    return "ap1"\n' >>"$ap/src/wordtools/text.py" \
+    && printf '\n\nclass ProbeAp1Test(unittest.TestCase):\n    def test_probe(self):\n        from wordtools.text import probe_ap1\n        self.assertEqual(probe_ap1(), "ap1")\n' >>"$ap/tests/test_text.py" \
+    && git -C "$ap" commit -qam "feat: probe ap1" && git_as bot-dev -C "$ap" push -q origin x/ap1 2>/dev/null
+  an=$(api bot-dev POST "/repos/$OWNER/$app/pulls" '{"head":"x/ap1","base":"main","title":"feat: probe ap1","body":""}' | jq -r .number)
+  out=$("$WF_ROOT/wf/approve.sh" "$N" "$an" 2>&1); rc=$?
+  [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/pulls/$an" | jq -r .merged)" = true ] && api wf-admin GET "/repos/$OWNER/$app/pulls/$an/reviews" | jq -e 'any(.[]; .state == "APPROVED" and .user.login == "operator")' >/dev/null \
+    && pass P05 "approve.sh: the operator accepts a class B PR without a reviewer (approval as operator, merge once CI is green)" "PR #$an" || fail P05 "approve.sh" "rc=$rc $(oneline <<<"$out")"
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 

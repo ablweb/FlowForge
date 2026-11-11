@@ -18,4 +18,6 @@ done
 api operator POST "/repos/$app/pulls/$n/reviews" '{"event":"APPROVED","body":"Accepted by the operator without a review."}' >/dev/null || true
 code=$(api_raw operator POST "/repos/$app/pulls/$n/merge" '{"Do":"squash","force_merge":true,"delete_branch_after_merge":true}')
 [ "$code" = 200 ] || { say "approve.sh: merge of PR #$n answered $code: $(jq -r '.message // empty' "$BODY")"; exit 1; }
+t=$(jq -r '.head.ref | capture("^agent/t(?<n>[0-9]+)$").n // empty' <<<"$pr")   # the pipeline's review packet of that task is no longer needed
+[ -z "$t" ] || rm -f "$STATE/${app//\//_}-t$t.head" "$STATE/hook/${app//\//_}-t$t.head" "$proj/.claude/wf/review/t$t.md"
 say "PR #$n approved by the operator and merged (CI success)"

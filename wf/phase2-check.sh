@@ -360,6 +360,9 @@ scenario_project() {
   out=$("$WF_ROOT/wf/approve.sh" "$N" "$an" 2>&1); rc=$?
   [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/pulls/$an" | jq -r .merged)" = true ] && api wf-admin GET "/repos/$OWNER/$app/pulls/$an/reviews" | jq -e 'any(.[]; .state == "APPROVED" and .user.login == "operator")' >/dev/null \
     && pass P05 "approve.sh: the operator accepts a class B PR without a reviewer (approval as operator, merge once CI is green)" "PR #$an" || fail P05 "approve.sh" "rc=$rc $(oneline <<<"$out")"
+  out=$("$WF_ROOT/wf/status.sh" "$N" 2>&1); rc=$?
+  [ $rc = 0 ] && [[ $out == *"== stack"* && $out == *"== project $OWNER/$app"* && $out == *"roles: developer=implement"* && $out == *"-- tasks of $OWNER/$tasks (open)"* && $out == *"#1 [risk:A, status:todo] Add a thing"* && $out == *"-- pull requests (open)"* && $out == *"-- pipeline state"* ]] && ! grep -qE 'token|Authorization' <<<"$out" \
+    && pass P06 "status.sh shows the stack, the project's roles, its open tasks and pull requests, the agents' worktrees and the pipeline's pending state, no secret" || fail P06 "status.sh" "rc=$rc $(oneline <<<"$out")"
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 

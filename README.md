@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (63 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (65 rows, 4 minutes; `wf/env-check.sh`: 74 rows, 3 minutes; 2026-11-09): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -74,6 +74,7 @@ wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on m
 | `template/` | what `mount.sh` copies into a project: the agents (`.claude/agents/`), the CI file, a `CLAUDE.md` skeleton, and the pipeline in `.claude/hooks/`: `agent-done.sh` (SubagentStop hook: commits the developer's files, jailed ci-fast, push, PR, CI, review packet; posts the reviewer's verdict), `forge` (fixed verbs per role, called by the hook only), `jail.sh` (bubblewrap), `lib.sh`, `paths.py`; `mount.sh` adds the project's `.claude/wf.json`, `settings.json`, `CODEOWNERS` and its CI file |
 | `wf/zone-probe.sh` | live check of the agent zone through a developer subagent (prepare, then verify its transcript) |
 | `wf/setup.sh` | puts a mounted project on the forge (app and tasks repositories, protection from the project's class C) |
+| `wf/status.sh` | one screen: stack, a project's tasks, open PRs with CI and reviews, the agents' worktrees, the pipeline's pending state |
 | `wf/approve.sh` | the operator accepts a PR without a reviewer agent (approval as `operator`, merge once CI is green) |
 | `wf/task.sh` | creates and reads a project's tasks (issues of its tasks repository), prints the developer's prompt |
 | `wf/upgrade.sh` | brings a mounted project's agents and pipeline scripts up to date with `template/` (report, then `--apply`) |

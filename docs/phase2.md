@@ -7,7 +7,7 @@ developer and reviewer subagents do the compute in a restricted zone. When a sub
 This is the baseline an Agent SDK dispatcher has to beat. The launcher, the orchestrator agent and agent-callable `forge`
 of an earlier attempt are gone (kept in `.wf/archive-scripted/`, local only).
 
-Built and tested: the model-free groups pass, 63 rows, 0 failed (hook, hookpar, jail, mount, project) (`docs/data/phase2-check-last.txt`, 2026-11-09, the model-driven groups were removed, see "Lean pipeline, benchmark through the app"); the older regression `wf/env-check.sh` is 74 rows, 0 failed.
+Built and tested: the model-free groups pass, 65 rows, 0 failed (hook, hookpar, jail, mount, project) (`docs/data/phase2-check-last.txt`, 2026-11-09, the model-driven groups were removed, see "Lean pipeline, benchmark through the app"); the older regression `wf/env-check.sh` is 74 rows, 0 failed.
 
 ## Flow
 
@@ -31,7 +31,7 @@ operator ─▶ reviewer subagent ─▶ verdict (its final message) ─▶ hook
 
 ## Checks and results
 
-`wf/phase2-check.sh hook|hookpar|jail|mount|project|all`: no model; CI runs for real on scratch repositories (63 rows, about 4 minutes,
+`wf/phase2-check.sh hook|hookpar|jail|mount|project|all`: no model; CI runs for real on scratch repositories (65 rows, about 4 minutes,
 `data/phase2-check-last.txt`). Agents are checked live through the app: `wf/zone-probe.sh` (the zone) and `wf/bench.sh` (the benchmark).
 The record below is chronological; the sections of 2026-11-08 and earlier describe the state of their day.
 

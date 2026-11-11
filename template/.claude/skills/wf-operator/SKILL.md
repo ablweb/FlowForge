@@ -24,5 +24,5 @@ Start the developer (`subagent_type: developer`; the optional `tester`, tests on
 **Class C tasks and rule changes** are yours, through the workflow's tools in the wf repository (ask the user where it is):
 `wf/land.sh -C PROJECT_DIR "message" PATH...` lands a class C file through a PR and a force-merge; `wf/apply.sh PROJECT_DIR 'JQ-FILTER'`
 changes `.claude/wf.json` (risk classes, agent classes, CI commands) and puts it in force; `wf/upgrade.sh PROJECT_DIR --apply`
-brings the agents and pipeline scripts up to date with the template; `wf/approve.sh PROJECT_DIR N` accepts a PR yourself without a reviewer (your judgement, not a review); `wf/task.sh PROJECT_DIR new|prompt|list` creates and
+brings the agents and pipeline scripts up to date with the template; `wf/status.sh PROJECT_DIR` shows the tasks, the open PRs and the agents' state in one screen; `wf/approve.sh PROJECT_DIR N` accepts a PR yourself without a reviewer (your judgement, not a review); `wf/task.sh PROJECT_DIR new|prompt|list` creates and
 reads tasks. The user approves each command.

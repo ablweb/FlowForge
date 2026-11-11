@@ -38,7 +38,7 @@ zone=$(jq -r --arg t "$type" '(.agents.roles // {})[$t] // empty | objects | (.c
 case $stage in implement|review) ;; *) exit 0;; esac   # (report: nothing to do)
 [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || tell "pipeline not started: Claude Code gave no agent_id"
 mkdir -p "$ST"; relay=$ST/relay-$id
-find "$ST" -maxdepth 1 -name 'relay-*' -mmin +5 -delete 2>/dev/null   # markers nobody collected (an interrupted agent)
+find "$ST" -maxdepth 1 \( -name 'relay-*' -mmin +5 -o -name 'nudge-*' -mmin +60 \) -delete 2>/dev/null   # markers nobody collected (an interrupted agent)
 if [ -e "$relay" ]; then   # the agent has passed the pipeline's message on: let it stop; a marker older than RELAY_TTL is stale
   age=$(( $(date +%s) - $(stat -c %Y "$relay" 2>/dev/null || echo 0) )); rm -f "$relay"
   [ "$age" -lt "$RELAY_TTL" ] && exit 0

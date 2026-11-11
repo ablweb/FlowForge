@@ -31,4 +31,4 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 
 ## Future, not started
 
-Agent SDK dispatcher, automatic review start and structured agent output (see GLOSSARY), a status UI, generated Structurizr DSL, a GitHub host.
+Agent SDK dispatcher, automatic review start (see GLOSSARY), a status UI, generated Structurizr DSL, a GitHub host.

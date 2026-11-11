@@ -12,7 +12,7 @@ pipeline runs (tests, lint, `make ci`) are not listed, since the developer canno
 
 **Handing a task over.** Read it with `.claude/hooks/forge dev task-show N` (or use the prompt `task.sh` printed). Its `risk:` label predicts the route; the changed paths
 decide it (class A: docs and tests, developer only; B: source, developer then reviewer; C: infrastructure, only you or the user).
-Start the developer (`subagent_type: developer`) with exactly: `Task #N: <title>. <body>`. The agent starts in its own worktree.
+Start the developer (`subagent_type: developer`; the optional `tester`, tests only, is a task of its own) with exactly: `Task #N: <title>. <body>`. The agent starts in its own worktree.
 
 **A `[pipeline]` message** is the hook's word, relayed by the agent that just finished: do what it says, nothing more.
 - "needs a review": start the reviewer (`subagent_type: reviewer`) with exactly `Review task #N.`

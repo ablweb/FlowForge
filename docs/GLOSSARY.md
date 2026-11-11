@@ -22,7 +22,10 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **operator** | Whoever runs the main session and owns the repositories: the user in the Claude Code app, or a main session acting for them (in the benchmarks: the desktop session that ran them). Also the forge account `operator`. The only one who changes class C files. |
 | **agent** | A Claude model instance doing one job with limited tools. Here: the developer or the reviewer. |
 | **subagent** | An agent started by the main session with Claude Code's Agent tool. It has its own context and tools. |
+| **role** | An agent file `.claude/agents/<name>.md` (its style, judgement and `tools:`) together with its entry in `agents.roles` of `.claude/wf.json`. Roles are the project's; stages are wf's. |
+| **stage** | What the pipeline does with the output of an agent: `implement` (ships the files it changed: commit, check, PR, CI), `review` (posts its verdict on the PR), `report` (ships nothing; its final message is for the operator). The map from role to stage is `agents.roles`; a role may narrow its zone with `classes`. |
 | **developer** | Subagent that implements one task on a branch. Defined in `template/.claude/agents/developer.md`. |
+| **tester** | Optional role, stage `implement`, zone class A: writes the missing tests for the code of one task. Does not overrule the developer. Rarely used. Defined in `tester.md`. |
 | **reviewer** | Subagent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
 | **test driver** | A main session a check script started with `claude -p` (T1, T2), standing in for the operator. Gone: the benchmark now runs through the app (`bench.sh`). |
@@ -44,7 +47,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **pipeline message** | What the hook has to say to the operator (the PR, CI, the next step). Shown on the user's screen and handed to the agent, which ends its turn with it, since only an agent's final answer reaches the operator's session. |
 | **final message** | The last answer of a subagent; Claude Code hands it to the hook. The developer's is one line, the commit subject and PR title; the reviewer's is its verdict. |
 | **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
-| **verdict** | `verdict: approve` (alone) or `verdict: request-changes` followed by one `- <file>: <change>` line per required change, at most 8: the reviewer's whole final message. Nothing else exists. |
+| **hand-in tool** | Optional, off by default. A tool of the `wf` MCP server (`.claude/hooks/wf-tools.py`, started for the subagent by its `mcpServers` field) that an agent calls as its last act: `commit_message` (developer) and `verdict` (reviewer). It only checks the form; the hook reads the call from the agent's transcript. An agent without it hands in by its final text. |
+| **verdict** | what the reviewer hands in: `approve` alone, or `request-changes` with one `file` and `change` per required change, at most 8 (posted as `- <file>: <change>` lines). Without the tool: that form as the final message. Nothing else exists. |
 
 ## Pipeline
 
@@ -122,7 +126,6 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
 | **automatic review start** | The pipeline starting the reviewer by itself when the hook finds that a PR needs one (`needs_review`); today the operator does it on the pipeline message. Not started. Candidate, from Claude Code's documentation and untested here: the developer gets the `Agent` tool for the reviewer only, and the hook's message to the developer (the relay) tells it to start the reviewer and act on the verdict, so the review and the fix loop stay in one warm context (Claude Code lets subagents start subagents, three layers by default). Second candidate: a background hook (`asyncRewake`) that wakes the operator's session, which still has to call the Agent tool. |
-| **structured agent output** | Today the commit message of the developer and the verdict of the reviewer are free text whose form `developer.md` and `reviewer.md` ask for, so the pipeline depends on what is a user-facing file. Not started; two candidates, not exclusive: a tool call through which the agent defines its commit message and its verdict, and a message to the operator, who then acts, when an agent did not state them in the form the pipeline needs. |
 | **UI** | A user interface over the workflow. Not started. |
 | **Structurizr DSL** | Text format for architecture (C4) models. `docs/architecture.dsl` is hand-written; automating it in the pipeline is not started. |
 | **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |

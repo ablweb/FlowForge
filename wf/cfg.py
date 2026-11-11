@@ -34,11 +34,35 @@ def project_config(app, tasks, image, full, fast, fmt=""):
     f = CFG["forgejo"]
     return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
                        "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {})},
-                       "risk": CFG["risk"], "agents": {"classes": CFG["agents"]["classes"]}}, indent=2)
+                       "risk": CFG["risk"], "agents": {"classes": CFG["agents"]["classes"], "roles": CFG["agents"]["roles"]}}, indent=2)
 
 
-def check(p):
-    """What is wrong with a project's rules, as a list of messages (empty when they can be applied)."""
+STAGES = ("implement", "review", "report")
+DEFAULT_ROLES = {"developer": "implement", "reviewer": "review"}
+
+
+def roles_of(p):
+    """The roles of a project as {name: (stage, classes or None)}; a wf.json without `agents.roles` has the two default roles."""
+    out = {}
+    for name, spec in ((p.get("agents") or {}).get("roles") or DEFAULT_ROLES).items():
+        out[name] = (spec, None) if isinstance(spec, str) else (spec.get("stage"), spec.get("classes"))
+    return out
+
+
+def agent_tools(directory, name):
+    """The `tools:` of .claude/agents/<name>.md as a list; None when the file or the line is missing."""
+    f = pathlib.Path(directory) / ".claude" / "agents" / f"{name}.md"
+    if not f.is_file():
+        return None
+    for line in f.read_text().split("---")[1].splitlines():
+        if line.startswith("tools:"):
+            return [t.strip() for t in line[6:].split(",") if t.strip()]
+    return None
+
+
+def check(p, directory=None):
+    """What is wrong with a project's rules, as a list of messages (empty when they can be applied). With the project's
+    directory the roles are checked against their agent files too."""
     risk, errors = p.get("risk") or {}, []
     for cls in ("A", "B", "C"):
         paths_ = (risk.get(cls) or {}).get("paths")
@@ -47,6 +71,20 @@ def check(p):
     zone = (p.get("agents") or {}).get("classes")
     if not isinstance(zone, list) or not set(zone) <= set(risk) - {"C"}:
         errors.append("agents.classes must name risk classes other than C (class C is infrastructure, never the agents')")
+    for name, (stage, classes) in roles_of(p).items():
+        if stage not in STAGES:
+            errors.append(f"role {name}: stage must be one of {', '.join(STAGES)}")
+        if classes is not None and (not isinstance(classes, list) or "C" in classes or not set(classes) <= set(risk)):
+            errors.append(f"role {name}: classes must be risk classes other than C")
+        tools = agent_tools(directory, name) if directory else None
+        if directory and tools is None:
+            errors.append(f"role {name}: no .claude/agents/{name}.md with a tools line")
+        elif tools is not None:
+            edits = bool({"Edit", "Write"} & set(tools))
+            if stage == "implement" and not edits:
+                errors.append(f"role {name} serves implement but has neither Edit nor Write: it would ship nothing")
+            if stage in ("review", "report") and edits:
+                errors.append(f"role {name} serves {stage} but can edit files: nothing it changes would be shipped")
     if not errors:
         try:
             class_c_paths(p)
@@ -132,7 +170,7 @@ def claude_project(p):
         "autoMemoryEnabled": False,
         "permissions": {"deny": deny, "allow": allow},   # an agent (permissionMode dontAsk) gets nothing else
         "hooks": {"SubagentStop": [{"hooks": [hook]}],
-                  "SubagentStart": [{"matcher": "developer|reviewer", "hooks": [{"type": "command", "command": start, "timeout": 10}]}],   # the agent's environment, from its own file
+                  "SubagentStart": [{"matcher": "|".join(sorted(roles_of(p))), "hooks": [{"type": "command", "command": start, "timeout": 10}]}],   # the agent's environment, from its own file
                   "PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": before, "timeout": 60}]}]},   # main into the checkout before a worktree is cut
     }
     return json.dumps(settings, indent=2)
@@ -159,7 +197,7 @@ def main(argv):
     elif cmd == "claude-project":
         print(claude_project(project(arg)))
     elif cmd == "check":
-        errors = check(project(arg))
+        errors = check(project(arg), arg)
         if errors:
             sys.exit("\n".join(errors))
     else:

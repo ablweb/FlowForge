@@ -50,6 +50,14 @@ agents:
   # allow-list in the project settings, refused without a prompt (permissionMode dontAsk); infrastructure (class C) and .git are
   # denied by name.
   classes: [A, B]
+  # The roles of a project (an agent file .claude/agents/<name>.md each) and the pipeline stage each one serves: implement (the hook
+  # ships the files the agent changed: commit, check, PR), review (the hook posts the agent's verdict), report (nothing is shipped:
+  # the agent's final message is for the operator). `classes` narrows a role's zone (default: the classes above): a tester changes
+  # tests and docs only, it does not overrule the developer. Part of the project's .claude/wf.json from the mount on.
+  roles:
+    developer: implement
+    reviewer: review
+    tester: {stage: implement, classes: [A]}
 
 # What a project's CI runs, unless mount.sh is told otherwise (--image, --ci, --fast): the job image, the full check (CI) and the
 # quick check the pipeline hook runs in the jail when a developer finishes.

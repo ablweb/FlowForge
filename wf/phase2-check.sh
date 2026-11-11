@@ -16,8 +16,10 @@ HOOK= JAIL=   # the scripts of the project under test (its .claude/hooks), set o
 hookin() { # TYPE CWD TASK LAST [ID]: the SubagentStop input Claude Code sends; the prompt goes into a transcript file
   local id=${5:-$(basename "$2")-$1} p
   rm -f "$STATE/hook/relay-$id"   # each call is a new finish: the agent has passed the previous message on
+  [ "${NUDGE:-off}" = on ] || : >"$STATE/hook/nudge-$id"   # by default the agent was already sent back once: its text is read as it is (NUDGE=on: the marker is the hook's own)
   if [ -z "$3" ]; then p="Do the thing."; elif [ "$1" = reviewer ]; then p="Review task #$3."; else p="Task #$3: probe."; fi
   jq -nc --arg p "$p" '{type: "user", isSidechain: true, message: {role: "user", content: $p}}' >"$W/tr-$id.jsonl"
+  [ -z "${CALL:-}" ] || jq -nc --arg n "${CALL%%|*}" --argjson i "${CALL#*|}" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "t1", name: $n, input: $i}]}}' >>"$W/tr-$id.jsonl"   # CALL='tool|{input}': the hand-in call in the transcript
   jq -nc --arg t "$1" --arg c "$2" --arg i "$id" --arg tr "$W/tr-$id.jsonl" --arg l "$4" \
     '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, agent_id: $i, agent_transcript_path: $tr, last_assistant_message: $l, stop_hook_active: false}'
 }
@@ -143,6 +145,19 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   [ $rc = 0 ] && [ "$got" = "- src/wordtools/text.py: rename probe_h11
 - docs/usage.md: mention it" ] && grep -q 'src/wordtools/text.py: rename' "$W/hout" && ! grep -q "$P" "$W/hout" \
     && pass H31 "a review names files relative to the project root: the worktree and project paths are stripped before it is posted and relayed" || fail H31 "relative paths in a review" "rc=$rc body='$got'"
+  fresh rv4; CALL='mcp__wf__verdict|{"verdict":"request-changes","changes":[{"file":"src/wordtools/text.py","change":"rename probe_h11"},{"file":"docs/usage.md","change":"mention it"}]}' hook reviewer "$P" 2 "" rv4; rc=$?; sleep 3
+  got=$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r '[.[] | select(.state == "REQUEST_CHANGES")] | last | .body')
+  [ $rc = 0 ] && [ "$got" = "- src/wordtools/text.py: rename probe_h11
+- docs/usage.md: mention it" ] && grep -q 'docs/usage.md: mention it' "$W/hout" \
+    && pass H32 "reviewer: the review handed in with the verdict tool is posted as lines '- file: change', whatever the final text says" || fail H32 "verdict tool" "rc=$rc body='$got' $(hout)"
+  sed -i 's/^tools: .*/&, mcp__wf__verdict/' "$P/.claude/agents/reviewer.md"   # a project that enables the hand-in tool
+  fresh rv5; rm -f "$STATE/hook/nudge-rv5"; r0=$(posted "$n"); NUDGE=on hook reviewer "$P" 2 "verdict: request-changes
+- a.py: b" rv5; rc=$?; r1=$(posted "$n"); local ne; ne=$(cat "$W/herr")
+  NUDGE=on hook reviewer "$P" 2 "verdict: request-changes
+- a.py: b" rv5; local rc2=$?; r2=$(posted "$n")
+  [ $rc = 2 ] && [[ $ne == *mcp__wf__verdict* ]] && [ "$r1" = "$r0" ] && [ $rc2 = 0 ] && [ "$r2" -gt "$r1" ] \
+    && pass H33 "an agent that has the verdict tool and does not use it is sent back once; the second time its text is read as it is" || fail H33 "nudge to the verdict tool" "rc=$rc rc2=$rc2 posted $r0/$r1/$r2"
+  git -C "$P" checkout -q -- .claude/agents/reviewer.md; fresh rv5; rm -f "$STATE/hook/nudge-rv5"
   hook reviewer "$P" 2 "verdict: approve" rv2; rc=$?
   if [ $rc = 0 ] && wait_merged "$n" 120 && [ ! -e "$P/.claude/wf/review/t2.md" ]; then pass H18 "reviewer: approve posted, the scheduled merge fires by itself, the packet is removed" "$(reviews "$n")"
   else fail H18 "approve then scheduled merge" "rc=$rc $(hout) merged=$(pr_field "$n" .merged) posted=$(posted "$n")"; fi
@@ -178,6 +193,26 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   got=$(git -C "$f" show HEAD:src/wordtools/text.py 2>/dev/null)
   [ $rc = 0 ] && grep -q 'probe_l1' <<<"$got" && ! grep -q ' $' <<<"$got" && ! grep -q '^import json' <<<"$got" && [ -n "$(prn "feat: probe l1")" ] \
     && pass H30 "the project's formatter runs on the changed files before the check: trailing whitespace and an unused import never reach lint, the PR opens" || fail H30 "formatter before the quick check" "rc=$rc $(hout)"
+  f=$(mkwt t1); edit A t1 "$f"; CALL='mcp__wf__commit_message|{"message":"docs: via the tool"}' hook developer "$f" 51 "a long final text that nobody reads"; rc=$?
+  [ $rc = 0 ] && [ -n "$(prn "docs: via the tool")" ] && [ -z "$(prn "a long final text that nobody reads")" ] \
+    && pass H34 "developer: the commit message handed in with the tool is the commit subject and the PR title, whatever the final text says" || fail H34 "commit message tool" "rc=$rc $(hout)"
+  sed -i 's/^tools: .*/&, mcp__wf__commit_message/' "$P/.claude/agents/developer.md"   # a project that enables the commit message tool
+  f=$(mkwt t2); edit README t2 "$f"; rm -f "$STATE/hook/nudge-t2-developer"; NUDGE=on hook developer "$f" 52 "docs: text second"; rc=$?; n0=$(nprs "docs: text second"); ne=$(cat "$W/herr")
+  NUDGE=on hook developer "$f" 52 "docs: text second"; local rc2=$?
+  [ $rc = 2 ] && [[ $ne == *mcp__wf__commit_message* ]] && [ "$n0" = 0 ] && [ $rc2 = 0 ] && [ "$(nprs "docs: text second")" = 1 ] \
+    && pass H35 "a developer that has the commit message tool and does not use it is sent back once, nothing committed; the second time its first line is the subject" || fail H35 "nudge to the commit message tool" "rc=$rc rc2=$rc2 n0=$n0"
+  git -C "$P" checkout -q -- .claude/agents/developer.md
+  f=$(mkwt tz1); edit B tz1 "$f"; hook tester "$f" 61 "test: x"; rc=$?
+  [ $rc = 0 ] && grep -q 'outside its zone' "$W/hout" && grep -q 'src/wordtools/text.py' "$W/hout" && [ -z "$(prn "test: x")" ] \
+    && pass H36 "a role with its own zone (tester: class A): a change to the code under test stops the pipeline and goes to the operator, nothing is shipped" || fail H36 "tester zone" "rc=$rc $(hout)"
+  f=$(mkwt tz2); edit A tz2 "$f"; hook tester "$f" 62 "test: via the tester"; rc=$?
+  [ $rc = 0 ] && [ -n "$(prn "test: via the tester")" ] && pass H37 "the same role changing class A files only: the pipeline ships them like a developer's" || fail H37 "tester ships tests" "rc=$rc $(hout)"
+  jq '.agents.roles.scout = "report"' "$P/.claude/wf.json" >"$P/.claude/wf.json.x" && mv "$P/.claude/wf.json.x" "$P/.claude/wf.json"
+  fresh scout; hook scout "$P" "" "A report for the operator."; rc=$?; local oh; oh=$(cat "$W/hout" "$W/herr")
+  hook notarole "$P" 1 "x"; local rc2=$?
+  [ $rc = 0 ] && [ -z "$oh" ] && [ $rc2 = 0 ] && [ ! -s "$W/hout" ] && [ ! -s "$W/herr" ] \
+    && pass H38 "the report stage ships nothing and says nothing (its final message is the operator's); an agent that is no role is ignored" || fail H38 "report stage" "rc=$rc rc2=$rc2 out='$oh'"
+  git -C "$P" checkout -q -- .claude/wf.json
   git -C "$P" checkout -q main 2>/dev/null; git -C "$P" reset -q --hard HEAD~1 && git -C "$P" update-ref refs/remotes/origin/main HEAD   # the checkout falls behind the forge
   out=$(CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/before-agent.sh" 2>&1); rc=$?
   got=$(api wf-admin GET "$(R $APP)/branches/main" | jq -r .commit.id)
@@ -261,9 +296,29 @@ scenario_mount() {
   e2=$(echo '{"agent_type":"reviewer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
   sed 's/^tools:.*/tools: Read, Bash/' "$P/.claude/agents/developer.md" >"$P/.claude/agents/developer.md.x"; mv "$P/.claude/agents/developer.md.x" "$P/.claude/agents/developer.md"
   e3=$(echo '{"agent_type":"developer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
-  [[ $e1 == *"Your tools: Read, Edit, Write, Glob, Grep."* && $e1 == *"no shell"* && $e1 == *"target files"* && $e1 == *"only if one fails"* && $e2 == *"Your tools: Read, Glob, Grep."* && $e3 == *"Your tools: Read, Bash."* && $e3 != *"no shell"* ]] \
-    && [ -z "$(echo '{"agent_type":"Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh")" ] && jq -e '.hooks.SubagentStart[0].matcher == "developer|reviewer"' "$P/.claude/settings.json" >/dev/null \
+  [[ $e1 == *"Your tools: Read, Edit, Write, Glob, Grep."* && $e1 == *"Your final message is exactly one line"* && $e1 == *"no shell"* && $e1 == *"target files"* && $e1 == *"only if one fails"* && $e2 == *"Your tools: Read, Glob, Grep."* && $e2 == *"Your final message is the verdict"* && $e3 == *"Your tools: Read, Bash."* && $e3 != *"no shell"* && $e3 == *"Your final message is exactly one line"* ]] \
+    && [ -z "$(echo '{"agent_type":"Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh")" ] && jq -e '.hooks.SubagentStart[0].matcher == "developer|reviewer|tester"' "$P/.claude/settings.json" >/dev/null \
     && pass M12 "agent-start.sh tells a developer and a reviewer their environment, the tools read from their own agent file; other agents get nothing" || fail M12 "agent environment" "$e1 | $e2 | $e3"
+  local srv; srv=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verdict","arguments":{"verdict":"request-changes","changes":[{"file":"a.py","change":"x"}]}}}' \
+    '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"verdict","arguments":{"verdict":"approve","changes":[{"file":"a","change":"b"}]}}}' \
+    '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"commit_message","arguments":{"message":"a\nb"}}}' '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"commit_message","arguments":{"message":"feat: add x"}}}' \
+    | python3 "$P/.claude/hooks/wf-tools.py" | jq -sc '[.[] | [.id, (.result.tools // [] | map(.name) | join(",")), (.result.isError // false)]]')
+  [ "$srv" = '[[1,"",false],[2,"commit_message,verdict",false],[3,"",false],[4,"",true],[5,"",true],[6,"",false]]' ] \
+    && pass M13 "wf-tools.py answers as an MCP server over stdio: lists the two hand-in tools, accepts a well-formed call, refuses a malformed one" || fail M13 "wf-tools.py protocol" "$srv"
+  cp "$WF_ROOT/template/.claude/agents/developer.md" "$P/.claude/agents/developer.md"   # (M12 changed its tools)
+  local roles; roles=$(jq -c '.agents.roles' "$P/.claude/wf.json")
+  printf -- '---\nname: scout\ntools: Read, Grep\n---\nYou scout.\n' >"$P/.claude/agents/scout.md"
+  "$WF_ROOT/wf/apply.sh" "$P" '.agents.roles.scout = "report"' --local >/dev/null 2>&1; local ra=$?
+  e4=$(echo '{"agent_type":"scout"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
+  e5=$(echo '{"agent_type":"tester"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
+  local mt; mt=$(jq -r '.hooks.SubagentStart[0].matcher' "$P/.claude/settings.json")
+  "$WF_ROOT/wf/apply.sh" "$P" '.agents.roles.reviewer = "implement"' --local >/dev/null 2>&1; local rb=$?
+  "$WF_ROOT/wf/apply.sh" "$P" '.agents.roles.tester = {stage: "implement", classes: ["C"]}' --local >/dev/null 2>&1; local rc3=$?
+  "$WF_ROOT/wf/apply.sh" "$P" '.agents.roles.ghost = "review"' --local >/dev/null 2>&1; local rd=$?
+  [ "$roles" = '{"developer":"implement","reviewer":"review","tester":{"stage":"implement","classes":["A"]}}' ] && [ $ra = 0 ] && [ $rb = 2 ] && [ $rc3 = 2 ] && [ $rd = 2 ] \
+    && [[ $e4 == *"Nothing you do is committed"* && $e5 == *"commit message"* && $mt == "developer|reviewer|scout|tester" ]] \
+    && pass M14 "roles are mapped to stages in wf.json: the environment text follows the stage, the matcher follows the roles; a reviewer that implements, a tester in class C and a role without a file are refused" || fail M14 "roles and stages" "roles=$roles ra=$ra rb=$rb rc3=$rc3 rd=$rd mt=$mt"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)

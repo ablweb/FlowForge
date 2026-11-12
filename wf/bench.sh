@@ -10,17 +10,17 @@
 #            Token columns are sums over all requests of a role, not context sizes (each request re-reads the cached context).
 set -uo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-APPROVE=; [ "${2:-}" = --approve ] && { APPROVE=1; set -- "${1:-}"; }   # prompt --approve: the operator accepts every PR itself, no reviewer
+WAIVE=; [ "${2:-}" = --waive ] && { WAIVE=1; set -- "${1:-}"; }   # prompt --waive: the operator waives every review request, no reviewer
 cmd=${1:-}; CO=${2:-$HOME/Projects/wf-bench}; P=$STATE/bench; mkdir -p "$P"
 owner=$(cfg get repos.app.owner); APP=$owner/$(cfg get sample.app) TASKS=$owner/$(cfg get sample.tasks)
 AGENT_TASKS="1 2 3 4 6"   # task 5 is class C: landed by prepare
 
 operator_prompt() { # the prompt the operator session is given
-if [ -n "$APPROVE" ]; then cat <<EOF
+if [ -n "$WAIVE" ]; then cat <<EOF
 You are the operator of this project. Hand the tasks below to the agents, one task at a time, in this order. For each task:
 start the developer subagent (subagent_type developer) with exactly the prompt given and wait for it. Its finish shows the
-pipeline's message: if it says the PR needs a review, do not start a reviewer: approve the PR yourself by running
-\`$WF_ROOT/wf/approve.sh $CO N\` (N the PR number) and wait for it to report the merge. Do not read or edit files yourself,
+pipeline's message: if it says the PR needs a review, do not start a reviewer: waive the review request yourself by running
+\`$WF_ROOT/wf/waive.sh $CO N\` (N the PR number) and wait for it to report. Do not read or edit files yourself,
 and do not do the pipeline's work. Finish with one line per task: the number, the PR and the outcome.
 EOF
 else cat <<'EOF'

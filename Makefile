@@ -12,9 +12,9 @@ seed:
 	wf/seed-tasks.sh
 env-check:
 	wf/env-check.sh
-check:   # about 10 s
+check:   # about 8 s
 	wf/env-check.sh quick
-regress: # about 7 minutes; never run two check groups at once
+regress: # about 12 minutes; never run two check groups at once
 	wf/env-check.sh && wf/phase2-check.sh all
 gc:
 	wf/forgejo.sh gc

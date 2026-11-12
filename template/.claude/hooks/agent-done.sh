@@ -7,7 +7,9 @@
 #              PR (first round) with the merge scheduled -> wait for CI (at most 4 minutes, while the agent's context is still
 #              cached). Whatever is wrong, a red CI included, goes back to the developer as feedback (exit 2); after 5 rounds the
 #              hook gives up. A PR that needs a review gets a review packet: .claude/wf/review/t<N>.md, the forge's diff and the
-#              worktree that holds the branch. The operator is told the next step.
+#              worktree that holds the branch. The operator is told the next step. The operator's policy decides who is asked: the task's
+#              labels review:agent (bot-review) and review:operator (operator) make the hook request that review from the forge, which then
+#              holds the merge until the reviewer has reviewed; a task without them merges as soon as CI is green.
 #   review     posts the verdict of its last message on the PR of task N, bound to the head of the packet; an approval first
 #              brings a PR that fell behind main up to date (a new head would dismiss the approval, so the order matters).
 # The forge merges by itself (scheduled right after each push) once CI is green and the review, if any, approves: the one merge
@@ -82,7 +84,7 @@ pack() { # PR: the review packet the reviewer reads; the head its verdict binds 
 }
 
 implement() {
-  local b=agent/t$n cur out rc pr s ups log bad subj fast ci review
+  local b=agent/t$n cur out rc pr s ups log bad subj fast ci review labels rv_agent rv_op msg
   case $top in */.claude/worktrees/*) ;; *) tell "pipeline not started: the developer did not work in a worktree ($top)";; esac
   cd "$top" || exit 0
   cur=$(git symbolic-ref --short HEAD 2>/dev/null) || tell "pipeline not started: detached HEAD in $top"
@@ -118,6 +120,8 @@ implement() {
   fast=$(wfcfg .ci.fast); fast=${fast:-make ci-fast}
   out=$("$HERE/jail.sh" "$top" sh -c "$fast" 2>&1) || strike "$fast is failing, fix the files and finish again:
 $(tail -n 30 <<<"$out")"
+  labels=$("$FORGE" dev task-labels "$n") || tell "pipeline stopped (task $n): cannot read the task's labels"   # review:agent, review:operator: the operator's policy asks for a review
+  rv_agent=; rv_op=; grep -qx 'review:agent' <<<"$labels" && rv_agent=1; grep -qx 'review:operator' <<<"$labels" && rv_op=1
   out=$("$FORGE" dev push --force-with-lease 2>&1) || tell "pipeline stopped (task $n): push refused: $out"
   pr=$("$FORGE" dev pr-of) || tell "pipeline stopped (task $n): cannot look up the PR"
   if [ -z "$pr" ]; then
@@ -125,11 +129,13 @@ $(tail -n 30 <<<"$out")"
     pr=$(sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$out")
     "$FORGE" dev task-status "$n" in-review >/dev/null 2>&1
   fi
+  if [ -n "$rv_agent" ]; then "$FORGE" dev review-request "$pr" bot-review >/dev/null 2>&1 || tell "pipeline stopped (task $n): cannot ask bot-review for the review of PR #$pr"; fi   # the forge holds the merge until it reviews
+  if [ -n "$rv_op" ]; then "$FORGE" dev review-request "$pr" operator >/dev/null 2>&1 || tell "pipeline stopped (task $n): cannot ask the operator for the review of PR #$pr"; fi
   "$FORGE" dev automerge "$pr" >/dev/null 2>&1   # right after the push, while CI is pending: from now on the forge merges by itself
   # Wait for CI, but hand the developer back before its cached context expires (5 minutes after its last request), so that
   # feedback reaches it warm: WAIT seconds from the start of this hook. A PR without approval that falls behind main (another PR
   # merged) is brought up to date and its merge scheduled again, up to 3 times: the forge never merges an outdated branch.
-  ups=0; s=pending; review=; needs_review "$pr" && review=1
+  ups=0; s=pending; review=; needs_review "$pr" && review=1; [ -z "$rv_agent" ] || review=1
   while [ "$SECONDS" -lt $((WAIT - TAIL)) ]; do
     s=$("$FORGE" dev ci-wait "$pr" 20 | sed -n 's/^ci: \([a-z]*\) .*/\1/p')
     if [ "$("$FORGE" dev pr-behind "$pr")" = behind ] && [ "$ups" -lt 3 ]; then
@@ -138,7 +144,7 @@ $(tail -n 30 <<<"$out")"
     case $s in
       success)   # a PR that needs a review is the reviewer's now (its approval updates the branch first); one that needs none is
         # watched until it is merged, so that it is updated if another merge leaves it behind main
-        [ -n "$review" ] && break; merged "$pr" && break; sleep 5;;
+        [ -n "$review$rv_op" ] && break; merged "$pr" && break; sleep 5;;
       failure|error)   # a run cancelled by a newer one (an update of the PR) reports failure for a moment: believe it only if it stays
         sleep 15; s=$("$FORGE" dev ci-wait "$pr" 1 | sed -n 's/^ci: \([a-z]*\) .*/\1/p'); case $s in failure|error) break;; esac;;
     esac
@@ -155,8 +161,11 @@ Fix the files and finish again.";;
   ci="CI green"; [ "$s" = success ] || ci="CI still running (if it turns red: .claude/hooks/forge dev ci-log $pr, and give the log to the same developer)"
   if [ -n "$review" ]; then
     pack "$pr" || tell "PR #$pr (task $n): $ci, but the review packet could not be written"
-    done_ "PR #$pr (task $n): $ci; it needs a review. Next: start the reviewer with 'Review task #$n.'"
+    msg="PR #$pr (task $n): $ci; it needs a review. Next: start the reviewer with 'Review task #$n.'"
+    [ -z "$rv_op" ] || msg+=" It also waits for the operator's review: read the diff (.claude/hooks/forge review pr-diff $pr), then approve it with wf/approve.sh $FORGE_WORK $pr."
+    done_ "$msg"
   fi
+  [ -z "$rv_op" ] || done_ "PR #$pr (task $n): $ci; it waits for the operator's review (the task is marked high risk). Next: read the diff (.claude/hooks/forge review pr-diff $pr), then approve it with wf/approve.sh $FORGE_WORK $pr, or send your comments to the same developer."
   merged "$pr" && done_ "PR #$pr (task $n): CI green, merged"
   done_ "PR #$pr (task $n): $ci; no review needed, the forge merges it by itself"
 }
@@ -189,6 +198,7 @@ review() {
   out=$("$FORGE" review "$v" "$pr" "$sha" - <<<"$body" 2>&1) || tell "review of task $n not posted: $out"
   if [ "$v" = approve ]; then
     rm -f "$ST/$key.head" "$packet"
+    "$FORGE" review pr-show "$pr" | grep -q 'operator:REQUEST_REVIEW' && done_ "PR #$pr (task $n): $out. It still waits for the operator's review: read the diff (.claude/hooks/forge review pr-diff $pr), then approve it with wf/approve.sh $FORGE_WORK $pr."
     for _ in 1 2 3 4 5 6 7 8 9 10; do merged "$pr" && break; sleep 3; done   # the forge merges within seconds when CI is green: report it when it has, so a task that builds on this one starts after
     merged "$pr" && done_ "PR #$pr (task $n): $out. Merged."
     done_ "PR #$pr (task $n): $out. The forge merges it when CI is green."

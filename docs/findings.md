@@ -48,6 +48,10 @@ there is one. Re-run `wf/env-check.sh` to reproduce. Nothing here is taken from 
   as `operator` and force-merges it. In phase 2 the agent's settings also deny edits to those paths; `wf/cfg.py
   classify PATH...` prints the class of a path for that and for any hook.
 - `block_on_outdated_branch` is set; env-check always branches from the latest `main`, so it never exercises it.
+- **A review request made per PR is a hold of its own (R1 to R3).** The PR author (`bot-dev`) can ask `bot-review` or `operator` for a review of any
+  PR, class A included. The forge answers 405 "There are official review requests" until that reviewer reviews; a merge scheduled before the request waits
+  and fires after the review; the operator's own approval releases a request for the operator without a force-merge; with both requested, one approval is
+  not enough. This replaced the standing class B approver as the default: a task the operator will not have reviewed is never held, so nothing needs waiving.
 
 ## Gaps: what Forgejo does not enforce, and how each is closed
 
@@ -85,7 +89,7 @@ the sandbox closes the class B and A gaps for agents (no token readable, no netw
 isolation rows); the agents did not hit a red CI on their own, reviews never requested changes, and a resumed session cost
 more than a fresh one of the same size; the red loop was only measured in a directed run. The design then changed: no launcher and no agent-callable
 forge; the operator's main session starts subagents in worktrees and a SubagentStop hook starts the pipeline. It is built and
-tested, 65 rows, 0 failed (`docs/phase2.md`); an approved PR cut from an older main never merged until the hook rebased it. One hole of the first attempt: a Stop hook runs outside the sandbox, so it ran
+tested, 70 rows, 0 failed (`docs/phase2.md`); an approved PR cut from an older main never merged until the hook rebased it. One hole of the first attempt: a Stop hook runs outside the sandbox, so it ran
 agent-written tests unsandboxed; the hook now jails them. Forgejo detail learned on the way: a scheduled merge made after CI finished never fires, the Actions API lists
 runs at `/actions/runs` (`commit_sha`, `prettyref` `#<PR>`) and job logs at `/actions/jobs/<id>/logs`.
 
@@ -96,5 +100,7 @@ runs at `/actions/runs` (`commit_sha`, `prettyref` `#<PR>`) and job logs at `/ac
 - One G2 probe answered "Not all required status checks successful" right after CI finished, so it did not show the
   merge. The combined status is summarised asynchronously (as for G3); the G2 probe has no retry yet and passed in the
   runs before and after.
+- One F1 probe (class C, forged green CI) answered "Not all required status checks successful" instead of "Changed protected files", the same late
+  summary of the combined status; the next full run passed.
 
-The last full run is saved in `docs/data/env-check-last.txt` (74 rows, 0 failed).
+The last full run is saved in `docs/data/env-check-last.txt` (77 rows, 0 failed).

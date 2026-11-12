@@ -126,7 +126,7 @@ The operator is not measured: its work is the user's overhead (RULES 32).
 
 Run 4 was cancelled after task 2: Claude Code does not fetch `origin/main` before cutting a worktree (the checkout's reflog showed
 no fetch), so task 3, which builds on task 2, started without `truncate()`. `before-agent.sh` (a `PreToolUse` hook on the Agent
-tool) now puts the forge's `main` into the checkout first (rule 23b), and the reviewer's approval waits for the merge.
+tool) now puts the forge's `main` into the checkout first (rule 18), and the reviewer's approval waits for the merge.
 
 Run 5 on the recreated sample: tasks 1 to 4 merged (PRs #2 to #5, CI green at the first push, tasks 2 to 4 approved at the first
 review), task 3 worked from the merged task 2. **Task 6 did not merge**: the reviewer asked for an end-to-end test of `--top`
@@ -136,7 +136,7 @@ change started the same review again, three times, at the same head. Agents: dev
 $0.393, together $0.766 (79 requests); tasks 1 to 4 alone cost $0.378. The T2 baseline ($0.340 for five tasks, task 6 included) is not comparable until task 6 merges.
 
 Fixed after the run: the request-changes message carries the reviewer's comments (the operator hands them over as they are), and a
-developer resumed after a review that changes nothing gets feedback instead of a second review of the same head (rules 14, 24).
+developer resumed after a review that changes nothing gets feedback instead of a second review of the same head (rules 12, 21).
 The numbers above include that gap.
 
 ## Run 6: through the app, with the fixes (2026-11-10, `data/bench-last.txt`)
@@ -258,7 +258,7 @@ targets was asked for in review.
 
 ## Run 11: the operator approves every PR, no reviewer (2026-11-11, `data/bench-last.txt`)
 
-The same five agent tasks as runs 8 to 10; the operator started no reviewer and accepted each class B PR itself with `wf/approve.sh`
+The same five agent tasks as runs 8 to 10; the operator started no reviewer and accepted each class B PR itself with `wf/approve.sh` (replaced since by `wf/waive.sh`, which waives the request and leaves the merge to the normal rules)
 (an approval as `operator`, then its own merge once CI is green). All six PRs merged, CI green at the first push, no change round.
 
 | | T2 developers | Run 9 | Run 10 | Run 11 |

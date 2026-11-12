@@ -3,13 +3,15 @@
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
 # review-request edit, no comment-only review. Tokens stay in the state folder (lib.sh).
 #   forge dev    sync | fetch-main | push [--force-with-lease] | pr-open TITLE TASK [BODYFILE] | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | pr-show N
-#                ci-wait N [SECONDS] | ci-log N | task-show N | task-status N todo|in-review | task-comment N FILE
+#                ci-wait N [SECONDS] | ci-log N | task-show N | task-labels N | task-status N todo|in-review | task-comment N FILE | review-request N bot-review|operator
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | ci-log N | approve N SHA [FILE|-] | request-changes N SHA FILE|-
 # Verbs that touch local state (push, pr-open, FILE arguments) only work inside a managed checkout (FORGE_WORK, default
 # .wf/work/*; the hook sets it to the project) and read FILE only from inside that checkout, symlinks resolved. push and
 # pr-open work on the checked out branch; push refuses a branch that changes a class C file (CI, ownership, Makefile,
 # scripts: see wf.yml): those are changed by the operator or the human, never by agents. sync rebases the branch onto the
 # forge's main (a branch cut from an older main is blocked by the outdated-branch rule); on conflicts it aborts, says so and exits 3.
+# task-labels prints the task's label names, one per line (nothing when there is no such task). review-request asks bot-review or operator for a review of PR N,
+# as its author: the forge holds the merge until that reviewer reviews (the operator's policy marks the tasks that get one).
 # update-branch merges main into the branch of a PR on the forge that fell behind while it waited for its review. pr-open writes the closing keyword
 # for TASK itself. automerge (as bot-merge) schedules the squash merge for when the checks pass; call it right after a push,
 # a schedule made after CI finished never fires; the server still waits for approvals. approve and request-changes name the
@@ -115,6 +117,13 @@ case $role/$verb in
   dev/ci-log|review/ci-log) ci_log "${1:-}";;
   review/pr-diff) num "${1:-}"; [ "$(api_raw "$U" GET "/repos/$APP/pulls/$1.diff")" = 200 ] && cat "$BODY" || die "no such PR";;
   dev/task-show) num "${1:-}"; api "$U" GET "/repos/$TASKS/issues/$1" | jq -r '"#\(.number) \(.state) [\([.labels[].name] | join(", "))] \(.title)\n\n\(.body)"';;
+  dev/task-labels) num "${1:-}"; code=$(api_raw "$U" GET "/repos/$TASKS/issues/$1")
+    case $code in 404) ;; 2*) jq -r '.labels[].name' "$BODY";; *) die "task $1 answered $code";; esac;;
+  dev/review-request)   # a reviewer that already has a pending request is not asked twice; one that has reviewed (the head moved) is asked again
+    num "${1:-}"; case ${2:-} in bot-review|operator) ;; *) die "the reviewer is bot-review or operator";; esac
+    if api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -e --arg u "$2" 'any(.[]; .user.login == $u and .state == "REQUEST_REVIEW")' >/dev/null; then echo "review of $2 already requested"
+    else code=$(api_raw "$U" POST "/repos/$APP/pulls/$1/requested_reviewers" "$(jq -nc --arg u "$2" '{reviewers: [$u]}')")
+      [ "${code:0:1}" = 2 ] && echo "review requested from $2" || die "review request of $2 answered $code: $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; fi;;
   dev/task-status)
     num "${1:-}"; case ${2:-} in todo|in-review) ;; *) die "status must be todo|in-review";; esac
     keep=$(api "$U" GET "/repos/$TASKS/issues/$1" | jq -c --arg s "status:$2" '[.labels[].name | select(startswith("status:") | not)] + [$s]') || exit 1

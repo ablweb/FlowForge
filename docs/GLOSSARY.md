@@ -28,6 +28,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **tester** | Optional role, stage `implement`, zone class A: writes the missing tests for the code of one task. Does not overrule the developer. Rarely used. Defined in `tester.md`. |
 | **reviewer** | Subagent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
+| **operator policy** | Two instructions to the operator, set per project in `policy` of `.claude/wf.json` (the operator skill carries their text). `follow`: which class B tasks the reviewer agent reviews: `never`, `non-trivial` (the tasks the operator marks), `strict` (all but the tasks it marks trivial), `always` (default). `review`: which class B tasks the operator reviews itself: `none`, `exception` (default: it takes over when agents hit trouble), `risk` (the tasks it marks high risk), `both`. The operator decides at task creation, so no review is asked for that it will not give. |
+| **operator skill** | `.claude/skills/wf-operator/SKILL.md`: the operator's instructions (prompt formats, routing, what to do on each pipeline message, the tools). It travels with the project; agents do not load skills. |
 | **test driver** | A main session a check script started with `claude -p` (T1, T2), standing in for the operator. Gone: the benchmark now runs through the app (`bench.sh`). |
 | **bot accounts** | Forge accounts the pipeline uses so author, approver and merger differ: `bot-dev` (pushes, opens PRs), `bot-review` (posts reviews), `bot-merge` (merges). Agents never hold their tokens. |
 | **wf-admin** | Forge admin account used only by the scripts. |
@@ -38,8 +40,12 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **task** | One unit of work: an issue in `sample-tasks`. One task becomes one PR. |
 | **task number N** | The issue number; the branch is `agent/t<N>`. |
-| **risk label** | `risk:A`, `risk:B` or `risk:C` on a task. The operator routes by it: A developer only, B developer then reviewer, C the operator. |
+| **risk label** | `risk:A`, `risk:B` or `risk:C` on a task, from its targets. It predicts the route: A developer only, B developer and the reviews its review labels ask for, C the operator. |
+| **review label** | `review:agent` or `review:operator` on a class B task, put by `task.sh` from the operator policy. The pipeline hook asks the forge for that review of the task's PR (`bot-review`, `operator`), and the forge holds the merge until it is in. A task without one merges when CI is green. |
 | **risk class** | Class A, B or C of a *change*, decided by the paths it touches (see [RULES.md](RULES.md)). The highest class among the changed files wins. |
+| **approver** | `risk.<class>.approver` in `.claude/wf.json`: a standing approver of a class, requested by `CODEOWNERS` for every PR of it. Default: none for A and B, `operator` for C. A project may give B one to have the forge hold every class B PR. |
+| **waive / `waive.sh`** | The operator drops the pending review request of a PR (an exception: it will not wait for the reviewer agent), then wakes the pipeline: a branch that fell behind `main` is updated, the merge is made now when CI is green or scheduled again otherwise. CI and the other merge rules still apply; no force-merge. The operator's judgement, not a review. |
+| **approve / `approve.sh`** | The operator's own review of a PR it was asked to review (`review:operator`): an approval as `operator`, which releases its request; the forge then merges by the normal rules. |
 | **class C** | CI, ownership and agent settings: `.forgejo/**`, `.github/**`, `.claude/**`, `CLAUDE.md`, `CODEOWNERS`, `Makefile`, `scripts/**`, `.gitignore`. Changed by the operator only. |
 | **PR** | Pull request on the forge: the proposal to merge a branch into `main`. |
 | **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
@@ -56,6 +62,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **pipeline** | What starts by itself when an agent finishes: commit, sync, the quick check in a jail, push, PR, scheduled merge, CI, review packet, review, merge. |
 | **pipeline hook** | `.claude/hooks/agent-done.sh` in the project: the program that runs the pipeline when a subagent finishes. |
+| **forge tool** | `.claude/hooks/forge`: a fixed list of verbs per role (`dev`, `review`) through which the hook reaches the forge; the operator may use it to read. Never an agent. |
 | **hook** | A command Claude Code runs on an event. It runs on the host, with no restriction of its own. The event used here is `SubagentStop`. |
 | **feedback** | A hook refusing to let an agent finish and sending it the reason (exit code 2). The agent continues. |
 | **strike** | One round of feedback. After 5 the hook gives up and tells the operator. Counted per agent in the state folder. |
@@ -114,9 +121,9 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (74 rows). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks of the agent zone and the pipeline, plus the benchmark. |
-| **row** | One line of a check table. Prefixes: `S` scenario, `T` forge tool, `H` hook, `J` jail, `W` agent zone, `R` red path, `E`/`B` end-to-end and benchmark. |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (77 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (70 rows, about 8 minutes). |
+| **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
 

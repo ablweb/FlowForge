@@ -34,10 +34,12 @@ def project_config(app, tasks, image, full, fast, fmt=""):
     f = CFG["forgejo"]
     return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
                        "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {})},
-                       "risk": CFG["risk"], "agents": {"classes": CFG["agents"]["classes"], "roles": CFG["agents"]["roles"]}}, indent=2)
+                       "risk": CFG["risk"], "policy": CFG["policy"],
+                       "agents": {"classes": CFG["agents"]["classes"], "roles": CFG["agents"]["roles"]}}, indent=2)
 
 
 STAGES = ("implement", "review", "report")
+POLICY = {"follow": ("never", "non-trivial", "strict", "always"), "review": ("none", "exception", "risk", "both")}
 DEFAULT_ROLES = {"developer": "implement", "reviewer": "review"}
 
 
@@ -68,6 +70,10 @@ def check(p, directory=None):
         paths_ = (risk.get(cls) or {}).get("paths")
         if not isinstance(paths_, list) or not all(isinstance(g, str) and g for g in paths_):
             errors.append(f"risk.{cls}.paths must be a list of globs")
+    for key, allowed in POLICY.items():
+        value = (p.get("policy") or {}).get(key)
+        if value is not None and value not in allowed:
+            errors.append(f"policy.{key} must be one of {', '.join(allowed)}")
     zone = (p.get("agents") or {}).get("classes")
     if not isinstance(zone, list) or not set(zone) <= set(risk) - {"C"}:
         errors.append("agents.classes must name risk classes other than C (class C is infrastructure, never the agents')")

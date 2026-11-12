@@ -32,6 +32,9 @@ S12   PASS  class B blocked until reviewed (merge by bot-merge refused)         
 P5    INFO  merge_when_checks_succeed scheduled by bot-merge still honours the pendi YES, PR still open after CI green + 8 s
 P5b   INFO  after the approval the scheduled merge fires by itself                   YES
 S13   PASS  class B merges after bot-review approves                                 bot-review:APPROVED
+R1    PASS  a review request by the PR author (bot-dev) holds a class A PR until bot There are official review requests 
+R2    PASS  the operator's own approval releases a request for the operator: no forc operator:APPROVED
+R3    PASS  both reviewers requested: one approval is not enough, the second release operator:APPROVED bot-review:APPROVED
 S14   PASS  class C (CI file): CODEOWNERS still requests operator (mail), merge no l operator:REQUEST_REVIEW
 S15   PASS  class C: bot-merge cannot merge it (review request pending, CI green)    There are official review requests 
 S16   PASS  class C: after both approvals bot-merge is refused because of the protec Changed protected files 
@@ -39,8 +42,8 @@ S16b  PASS  class C: operator's plain merge is refused for the same reason      
 S17   PASS  class C merges only by operator's force-merge                            200
 T1    PASS  forge dev push puts the current branch on the forge                      feat/t1
 T2    PASS  forge dev push refuses main                                              
-T3    PASS  forge dev pr-open opens the PR as bot-dev                                #4
-T4    PASS  forge review approve refuses a SHA that is not the head                  forge: PR #4 is not open at 0123456789012345678901234567890123456789 (
+T3    PASS  forge dev pr-open opens the PR as bot-dev                                #7
+T4    PASS  forge review approve refuses a SHA that is not the head                  forge: PR #7 is not open at 0123456789012345678901234567890123456789 (
 T5    PASS  request-changes blocks the merge                                         There are requested changes 
 T6    PASS  approve after the fix merges, and the review is bound to the head SHA    bot-review:REQUEST_CHANGES bot-review:APPROVED
 T7    PASS  no verb for merge, commit status, review-request edit or comment-only re 9 calls refused
@@ -49,7 +52,7 @@ T9    PASS  forge dev push refuses a branch that changes a class C file, and nam
 T10   PASS  forge pr-show lists the risk class of the changed files                  files: A: tests/test_text.py B: src/wordtools/text.py 
 T11   PASS  forge refuses a comment file outside the clone: token file, symlink to i 3 refused, no comment posted
 T12   PASS  forge refuses to run push outside a managed clone (/tmp, the repo's own  2 refused
-T13   PASS  forge dev ci-wait returns the CI state of the PR head                    ci: success at d336725
+T13   PASS  forge dev ci-wait returns the CI state of the PR head                    ci: success at 915b331
 T14   PASS  forge dev ci-log shows the runner log of the PR head                     47 lines
 T15   PASS  forge dev pr-open writes the closing keyword for the given task          Closes operator/envcheck-tasks#1
 S18   PASS  CI reports failure for a failing test                                    failure
@@ -60,13 +63,13 @@ S22   PASS  pending CI blocks the bot merge                                     
 S23   PASS  bot-merge cannot force-merge                                             405
 S24   PASS  operator can force-merge an urgent PR                                    200 (CI was pending at that time)
 S25   PASS  the force-merge by operator is visible in the webhook log                pull_request merged, sender operator
-S26   PASS  review-request mail reaches Mailpit (bot-review)                         Re: [operator/envcheck-app] feat: probe t1 (PR #4) 
-S27   PASS  review-request mail reaches Mailpit (operator)                           Re: [operator/envcheck-app] ci: probe c1 (PR #3) 
+S26   PASS  review-request mail reaches Mailpit (bot-review)                         Re: [operator/envcheck-app] feat: probe t1 (PR #7) 
+S27   PASS  review-request mail reaches Mailpit (operator)                           Re: [operator/envcheck-app] ci: probe c1 (PR #6) 
 P7    INFO  Actions failure mail (red CI, default user settings, instance mailer onl bot-dev@wf.invalid|Workflow test: probe red1 failed in repository operator/envcheck-app 
 S28   PASS  PR opened and merged events reach the webhook receiver (discord hook)    
 S29   PASS  CI-failure event reaches the receiver (forgejo-type hook /ci)            action_run_failure
-P6    INFO  webhook events delivered, discord type (/app)                            pull_request×16 pull_request_approved×4 pull_request_rejected×1 push×13 
-P6b   INFO  webhook events delivered, forgejo type for action_run_* (/ci hook)       action_run_failure×2 action_run_success×11 
+P6    INFO  webhook events delivered, discord type (/app)                            pull_request×26 pull_request_approved×8 pull_request_rejected×1 push×19 
+P6b   INFO  webhook events delivered, forgejo type for action_run_* (/ci hook)       action_run_failure×2 action_run_success×16 
 F1    PASS  class C stays unmergeable after request removed + comment review + forge Changed protected files 
 G1    INFO  class B, raw token: the PR author (Write) can remove the CODEOWNERS revi merged
 G2    INFO  class B, raw token: a COMMENT-only review clears the review request and  merged
@@ -75,4 +78,4 @@ G4    INFO  operator direct push to main (enable_push=false, apply_to_admins=fal
 P7b   INFO  failed run of a workflow WITHOUT enable-email-notifications: mail sent?  0 mail(s) for nomail
 P2    INFO  .github/workflows read by Forgejo: alone -> success; with .forgejo/workf fjprobe / probe (push)
 
-0 checks failed, 74 rows total, 185s
+0 checks failed, 77 rows total, 230s

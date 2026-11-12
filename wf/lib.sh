@@ -22,5 +22,6 @@ forge_checkout() {
 }
 # mounted_copy SRC DEST OWNER/APP OWNER/TASKS: SRC copied to DEST with the template mounted on it, as the forge holds the project
 mounted_copy() {
-  cp -a "$1/." "$2/" && { [ -e "$2/.git" ] || git -C "$2" init -q -b main; } && "$WF_ROOT/wf/mount.sh" "$2" "$3" "$4" 2>/dev/null
+  cp -a "$1/." "$2/" && { [ -e "$2/.git" ] || git -C "$2" init -q -b main; } && "$WF_ROOT/wf/mount.sh" "$2" "$3" "$4" 2>/dev/null &&
+    { [ -z "${WF_MOUNT_FILTER:-}" ] || "$WF_ROOT/wf/apply.sh" "$2" "$WF_MOUNT_FILTER" --local >/dev/null 2>&1; }   # a jq filter on the project's rules: the checks use it to give class B a standing approver
 }

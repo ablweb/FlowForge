@@ -1,4 +1,4 @@
-# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-09.
+# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-11.
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
@@ -44,8 +44,12 @@ H35   PASS  a developer that has the commit message tool and does not use it is 
 H36   PASS  a role with its own zone (tester: class A): a change to the code under t 
 H37   PASS  the same role changing class A files only: the pipeline ships them like  
 H38   PASS  the report stage ships nothing and says nothing (its final message is th 
-H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 460442a
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #13 #12
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 27f7340
+H27   PASS  a class A PR of a task labelled review:agent: the hook asks bot-review,  #12
+H28   PASS  the reviewer's approval releases it and the forge merges                 bot-review:APPROVED
+H29   PASS  review:operator: the hook asks the operator, the merge waits, approve.sh PR #13 approved by the operator, merged 
+H30   PASS  both labels: after the reviewer's approval the PR still waits for the op #14
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #15 #16
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
@@ -64,7 +68,8 @@ P01   PASS  setup.sh puts a mounted project on the forge: its history on main, b
 P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
 P04   PASS  task.sh needs a target: none or a missing one is refused, the risk follo Task #1: Add a thing. Target: README.md
-P05   PASS  approve.sh: the operator accepts a class B PR without a reviewer (approv PR #3
+P05   PASS  waive.sh: the operator waives the review request of a class B PR, the fo PR #3
+P07   PASS  task.sh labels a class B task by the operator policy (follow: always      strict | non-trivial | never; review: risk | both), a class A task never; apply.sh refuses an unknown policy value|review:agent | review:agent |  |  | review:agent | review:operator | review:agent,review:operator |  | 
 P06   PASS  status.sh shows the stack, the project's roles, its open tasks and pull  
 
-0 checks failed, 65 rows total, 336s
+0 checks failed, 70 rows total, 463s

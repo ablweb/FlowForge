@@ -223,6 +223,36 @@ Please rename probe_h11." rv; rc=$?; sleep 10
 }
 
 # ---------------------------------------------------------------- hookpar (two hooks at the same time on one repository)
+scenario_hook_requests() { # the task's review labels (the operator's policy) make the hook ask for a review; a task without them merges by itself
+  local P=$W/projrq n1 n2 n3 wt rc k lid labels
+  export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
+  checkout_of "$APP" "$P" || { fail H27 "project checkout of the scratch repo" "clone failed"; return; }
+  HOOK=$P/.claude/hooks/agent-done.sh
+  labels=$(api operator GET "$(R $TASKS)/labels?limit=50")
+  mktask() { # NUMBER LABEL...: an issue with exactly that number (earlier numbers are padded) and those labels
+    local num=$1 ids; shift
+    while [ "$(api operator GET "$(R $TASKS)/issues?state=all&type=issues&limit=1" | jq '.[0].number // 0')" -lt $((num - 1)) ]; do api operator POST "$(R $TASKS)/issues" '{"title":"pad"}' >/dev/null; done
+    ids=$(printf '%s\n' "$@" | while read -r l; do jq -r --arg n "$l" '[.[] | select(.name == $n) | .id] | first' <<<"$labels"; done | jq -sc .)
+    jq -nc --argjson l "$ids" '{title: "probe", labels: $l}' | api operator POST "$(R $TASKS)/issues" - | jq -r .number
+  }
+  k=$(mktask 81 review:agent); wt=$(mkwt rq1); edit A h27 "$wt"
+  hook developer "$wt" "$k" "docs: probe h27"; rc=$?; n1=$(prn "docs: probe h27"); sleep 15
+  [ $rc = 0 ] && [ "$k" = 81 ] && grep -q 'it needs a review' "$W/hout" && [ "$(reviews "$n1")" = "bot-review:REQUEST_REVIEW" ] && [ "$(pr_field "$n1" .merged)" = false ] && [ -f "$P/.claude/wf/review/t81.md" ] \
+    && pass H27 "a class A PR of a task labelled review:agent: the hook asks bot-review, writes the packet, the forge holds the merge although CI is green" "#$n1" || fail H27 "review:agent" "rc=$rc k=$k $(hout) $(reviews "$n1")"
+  hook reviewer "$P" 81 "verdict: approve" rv27; rc=$?
+  [ $rc = 0 ] && wait_merged "$n1" 60 && pass H28 "the reviewer's approval releases it and the forge merges" "$(reviews "$n1")" || fail H28 "approval merges" "rc=$rc $(hout)"
+  k=$(mktask 82 review:operator); wt=$(mkwt rq2); edit A h29 "$wt"
+  hook developer "$wt" "$k" "docs: probe h29"; rc=$?; n2=$(prn "docs: probe h29"); sleep 15
+  [ $rc = 0 ] && grep -q "waits for the operator's review" "$W/hout" && [ "$(reviews "$n2")" = "operator:REQUEST_REVIEW" ] && [ "$(pr_field "$n2" .merged)" = false ] && [ ! -e "$P/.claude/wf/review/t82.md" ] \
+    && out=$("$WF_ROOT/wf/approve.sh" "$P" "$n2" 2>&1) && [ "$(pr_field "$n2" .merged)" = true ] \
+    && pass H29 "review:operator: the hook asks the operator, the merge waits, approve.sh (the operator's own approval) releases it, no force-merge" "$(oneline <<<"$out")" || fail H29 "review:operator" "rc=$rc $(hout) $(reviews "$n2") $out"
+  k=$(mktask 83 review:agent review:operator); wt=$(mkwt rq3); edit A h30 "$wt"
+  hook developer "$wt" "$k" "docs: probe h30"; rc=$?; n3=$(prn "docs: probe h30"); sleep 15
+  [ $rc = 0 ] && grep -q "also waits for the operator's review" "$W/hout" && hook reviewer "$P" 83 "verdict: approve" rv30 && grep -q "still waits for the operator's review" "$W/hout" && [ "$(pr_field "$n3" .merged)" = false ] \
+    && out=$("$WF_ROOT/wf/approve.sh" "$P" "$n3" 2>&1) && [ "$(pr_field "$n3" .merged)" = true ] \
+    && pass H30 "both labels: after the reviewer's approval the PR still waits for the operator's review, whose approval then merges it" "#$n3" || fail H30 "both reviews" "rc=$rc $(hout) $(reviews "$n3") $out"
+}
+
 scenario_hookpar() {
   local P=$W/projpar p1 p2 n1 n2   # (not $W/proj: the hook scenario's checkout stays when both run in one go)
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
@@ -280,7 +310,7 @@ scenario_mount() {
   grep -qx '      image: docker.io/library/node:20' "$N/.forgejo/workflows/ci.yml" && grep -qx '      - run: npm test' "$N/.forgejo/workflows/ci.yml" \
     && [ "$(jq -r .ci.fast "$N/.claude/wf.json")" = "npm run lint" ] && ! grep -q WARNING <<<"$out" \
     && pass M8 "a project without make: its own job image, CI and quick check, no make warning" || fail M8 "non-make project" "$(oneline <<<"$out")"
-  out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["lib/**"]' --local 2>&1)
+  out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["lib/**"] | .risk.B.approver = "bot-review"' --local 2>&1)
   jq -e '.permissions.allow | index("Edit(/lib/**)")' "$N/.claude/settings.json" >/dev/null && grep -qxF '^lib/.*$ @bot-review' "$N/CODEOWNERS" \
     && pass M9 "apply.sh changes a rule: lib/** becomes class B, the agents may edit it and bot-review must review it" || fail M9 "apply a rule" "$(oneline <<<"$out")"
   cp "$N/.claude/wf.json" "$W/wf.keep"; out=$("$WF_ROOT/wf/apply.sh" "$N" '.agents.classes += ["C"]' --local 2>&1); rc=$?
@@ -357,9 +387,30 @@ scenario_project() {
     && printf '\n\nclass ProbeAp1Test(unittest.TestCase):\n    def test_probe(self):\n        from wordtools.text import probe_ap1\n        self.assertEqual(probe_ap1(), "ap1")\n' >>"$ap/tests/test_text.py" \
     && git -C "$ap" commit -qam "feat: probe ap1" && git_as bot-dev -C "$ap" push -q origin x/ap1 2>/dev/null
   an=$(api bot-dev POST "/repos/$OWNER/$app/pulls" '{"head":"x/ap1","base":"main","title":"feat: probe ap1","body":""}' | jq -r .number)
-  out=$("$WF_ROOT/wf/approve.sh" "$N" "$an" 2>&1); rc=$?
-  [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/pulls/$an" | jq -r .merged)" = true ] && api wf-admin GET "/repos/$OWNER/$app/pulls/$an/reviews" | jq -e 'any(.[]; .state == "APPROVED" and .user.login == "operator")' >/dev/null \
-    && pass P05 "approve.sh: the operator accepts a class B PR without a reviewer (approval as operator, merge once CI is green)" "PR #$an" || fail P05 "approve.sh" "rc=$rc $(oneline <<<"$out")"
+  local pre= i
+  "$N/.claude/hooks/forge" dev review-request "$an" bot-review >/dev/null 2>&1   # the hold the hook makes for a task marked review:agent
+  for i in $(seq 10); do   # the forge adds the CODEOWNERS request a moment after the PR opens
+    pre=$(api wf-admin GET "/repos/$OWNER/$app/pulls/$an/reviews" | jq -r '[.[] | select(.state == "REQUEST_REVIEW") | .user.login] | join(",")'); [ -n "$pre" ] && break; sleep 2
+  done
+  out=$("$WF_ROOT/wf/waive.sh" "$N" "$an" 2>&1); rc=$?
+  for i in $(seq 60); do [ "$(api wf-admin GET "/repos/$OWNER/$app/pulls/$an" | jq -r .merged)" = true ] && break; sleep 5; done   # CI runs, then the forge merges
+  [ $rc = 0 ] && [ "$pre" = bot-review ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/pulls/$an" | jq -r .merged)" = true ] \
+    && api wf-admin GET "/repos/$OWNER/$app/pulls/$an/reviews" | jq -e 'all(.[]; .state != "APPROVED" and .state != "REQUEST_REVIEW")' >/dev/null \
+    && pass P05 "waive.sh: the operator waives the review request of a class B PR, the forge merges it by the normal rules (CI green), no approval, no force-merge" "PR #$an" || fail P05 "waive.sh" "rc=$rc pre=$pre $(oneline <<<"$out")"
+  local keep=$W/wf.p07 got want
+  cp "$N/.claude/wf.json" "$keep"
+  mk() { "$WF_ROOT/wf/task.sh" "$N" new probe --target src/wordtools "$@" 2>&1 | sed -n 's/^created task #\([0-9]*\).*/\1/p'; }   # a class B task
+  lab() { api wf-admin GET "$(R $tasks)/issues/$1" | jq -r '[.labels[].name | select(startswith("review:"))] | sort | join(",")'; }
+  setpol() { jq --arg f "$1" --arg r "$2" '.policy = {follow: $f, review: $r}' "$keep" >"$N/.claude/wf.json"; }
+  setpol always exception; got="$(lab "$(mk)")|"
+  setpol strict none; got+=$(lab "$(mk)")'|'$(lab "$(mk --no-review)")'|'
+  setpol non-trivial none; got+=$(lab "$(mk)")'|'$(lab "$(mk --review)")'|'
+  setpol never risk; got+=$(lab "$(mk --review --high-risk)")'|'
+  setpol always both; got+=$(lab "$(mk --high-risk)")'|'$(lab "$("$WF_ROOT/wf/task.sh" "$N" new probe --target docs 2>&1 | sed -n 's/^created task #\([0-9]*\).*/\1/p')")'|'
+  cp "$keep" "$N/.claude/wf.json"
+  want=$(printf '%s|' review:agent review:agent "" "" review:agent review:operator review:agent,review:operator "")
+  [ "$got" = "$want" ] && ! "$WF_ROOT/wf/apply.sh" "$N" '.policy.follow = "sometimes"' --local >/dev/null 2>&1 \
+    && pass P07 "task.sh labels a class B task by the operator policy (follow: always | strict | non-trivial | never; review: risk | both), a class A task never; apply.sh refuses an unknown policy value" "${got//|/ | }" || fail P07 "policy labels" "got=$got want=$want"
   out=$("$WF_ROOT/wf/status.sh" "$N" 2>&1); rc=$?
   [ $rc = 0 ] && [[ $out == *"== stack"* && $out == *"== project $OWNER/$app"* && $out == *"roles: developer=implement"* && $out == *"-- tasks of $OWNER/$tasks (open)"* && $out == *"#1 [risk:A, status:todo] Add a thing"* && $out == *"-- pull requests (open)"* && $out == *"-- pipeline state"* ]] && ! grep -qE 'token|Authorization' <<<"$out" \
     && pass P06 "status.sh shows the stack, the project's roles, its open tasks and pull requests, the agents' worktrees and the pipeline's pending state, no secret" || fail P06 "status.sh" "rc=$rc $(oneline <<<"$out")"
@@ -368,11 +419,11 @@ scenario_project() {
 
 case $GROUP in
   jail) scenario_jail;;
-  hook) setup_scratch && scenario_hook;;
+  hook) setup_scratch && { scenario_hook; scenario_hook_requests; };;
   hookpar) setup_scratch && scenario_hookpar;;
   mount) scenario_mount;;
   project) scenario_project;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hookpar; }; scenario_mount; scenario_project;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_hookpar; }; scenario_mount; scenario_project;;
   *) echo "usage: phase2-check.sh hook|hookpar|jail|mount|project|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch

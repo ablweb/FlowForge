@@ -37,8 +37,8 @@ risk:
     approver: null
     paths: ["docs/**", "tests/**", "*.md"]
   B:
-    description: normal code; reviewer bot approval
-    approver: bot-review
+    description: normal code; no standing approver, a review is requested per PR when the task is marked for it (policy below)
+    approver: null
     paths: ["src/**"]
   C:
     description: CI, agent settings, ownership; human approval
@@ -58,6 +58,17 @@ agents:
     developer: implement
     reviewer: review
     tester: {stage: implement, classes: [A]}
+
+# The operator policies a project starts from (the project's .claude/wf.json owns them afterwards; wf/apply.sh changes them). They are
+# instructions to the operator (the skill carries the text) and wf/task.sh derives the review labels of a class B task from them:
+#   follow  how many class B tasks the operator has reviewed by the reviewer agent (label review:agent, which makes the hook ask bot-review)
+#           never | non-trivial (only tasks the operator marks) | strict (all but tasks it marks trivial) | always
+#   review  which class B tasks the operator reviews itself (label review:operator, which makes the hook ask operator)
+#           none (the operator reviews no class B task itself; class C is always its own) | exception (none at creation; it takes over when agents hit trouble) |
+#           risk (tasks the operator marks high risk) | both (risk, and exceptions)
+policy:
+  follow: always
+  review: exception
 
 # What a project's CI runs, unless mount.sh is told otherwise (--image, --ci, --fast): the job image, the full check (CI) and the
 # quick check the pipeline hook runs in the jail when a developer finishes.
@@ -146,6 +157,8 @@ repos:
       - {name: "risk:A", color: "0e8a16"}
       - {name: "risk:B", color: "fbca04"}
       - {name: "risk:C", color: "d93f0b"}
+      - {name: "review:agent", color: "1d76db"}       # the hook asks bot-review for a review of this task's PR
+      - {name: "review:operator", color: "b60205"}    # the hook asks operator for a review of this task's PR
       - {name: "status:todo", color: "bfd4f2"}        # a new task; the hook sets in-review when the PR opens, the merge closes it
       - {name: "status:in-review", color: "5319e7"}
     milestones: ["bench-1"]

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Verifies the environment end to end and prints a pass/fail table; exits non-zero when a check fails.
-# usage: env-check.sh [quick]     quick = static checks only (about 30 s); default also runs the PR scenarios
+# usage: env-check.sh [quick]     quick = static checks only (16 rows, about 8 s); default also runs the PR scenarios
 # Scenarios run on scratch copies (envcheck-app, envcheck-tasks, envcheck-gh) built from the same wf.yml
 # profiles, so sample-app and sample-tasks are never modified. KEEP=1 keeps the scratch repos.
 # Rows: PASS/FAIL are checks. INFO rows (P*, G*) are probes whose answer goes to docs/findings.md.
@@ -9,6 +9,7 @@ set -uo pipefail
 set +e
 
 MODE=${1:-full}
+export WF_MOUNT_FILTER='.risk.B.approver = "bot-review"'   # the scratch project holds class B for bot-review by CODEOWNERS (rows S10 to S13, the hook rows); the default has no standing approver
 APP=envcheck-app TASKS=envcheck-tasks GH=envcheck-gh OWNER=operator
 W=$(mktemp -d)
 RCV_LOG=$STATE/receiver/receiver.jsonl
@@ -184,6 +185,22 @@ scenario_class_b() { # code PR: review requested from bot-review by CODEOWNERS, 
   [ "$(pr_field "$n" .merged)" = true ] && pass S13 "class B merges after bot-review approves" "$(reviews "$n")" || fail S13 "class B merges after bot-review approves" "$m"
 }
 
+scenario_review_request() { # the review request is the hold: made per PR by its author, even on a class A PR; only the requested reviewer's own review releases it
+  local n m forge=$W/app/.claude/hooks/forge out
+  req() { (cd "$W/app" && "$forge" dev review-request "$@" 2>&1); }   # N USER
+  mk() { branch "feat/$1" && change A "$1" && push_branch "feat/$1" "docs: probe $1" && open_pr "feat/$1" "docs: probe $1"; }   # NAME -> PR number
+  n=$(mk r1) && out=$(req "$n" bot-review) && [ "$(req "$n" bot-review)" = "review of bot-review already requested" ] && [ "$(reviews "$n")" = "bot-review:REQUEST_REVIEW" ] || { fail R1 "review request by the PR author" "$out"; return; }
+  wait_ci "$APP" "$(head_sha "$n")" >/dev/null; m=$(merge_as bot-merge "$n")
+  review_as bot-review "$n" APPROVED >/dev/null; sleep 2
+  [ "${m%% *}" = 405 ] && [ "$(merge_as bot-merge "$n" | cut -c1-3)" = 200 ] && pass R1 "a review request by the PR author (bot-dev) holds a class A PR until bot-review approves" "$(cut -d' ' -f2- <<<"$m")" || fail R1 "request by the author holds the merge" "$m"
+  n=$(mk r2); req "$n" operator >/dev/null; wait_ci "$APP" "$(head_sha "$n")" >/dev/null; m=$(merge_as bot-merge "$n")
+  review_as operator "$n" APPROVED >/dev/null; sleep 2
+  [ "${m%% *}" = 405 ] && [ "$(merge_as bot-merge "$n" | cut -c1-3)" = 200 ] && pass R2 "the operator's own approval releases a request for the operator: no force-merge" "$(reviews "$n")" || fail R2 "operator's request" "$m"
+  n=$(mk r3); req "$n" bot-review >/dev/null; req "$n" operator >/dev/null; wait_ci "$APP" "$(head_sha "$n")" >/dev/null
+  review_as operator "$n" APPROVED >/dev/null; sleep 2; m=$(merge_as bot-merge "$n"); review_as bot-review "$n" APPROVED >/dev/null; sleep 2
+  [ "${m%% *}" = 405 ] && [ "$(merge_as bot-merge "$n" | cut -c1-3)" = 200 ] && pass R3 "both reviewers requested: one approval is not enough, the second releases it" "$(reviews "$n")" || fail R3 "both requested" "$m"
+}
+
 scenario_class_c() { # CI/ownership file: protected files, so only operator's force-merge gets it in
   local n m
   branch feat/c1 && change C c1 && push_branch feat/c1 "ci: probe c1" || { fail S14 "class C: branch pushed" "push failed"; return; }
@@ -350,7 +367,7 @@ fi
 static_checks
 if [ "$MODE" != quick ]; then
   if setup_scratch; then
-    scenario_push_rules; scenario_class_a; scenario_class_b; scenario_class_c; scenario_forge_tool; scenario_red_ci; scenario_force_merge
+    scenario_push_rules; scenario_class_a; scenario_class_b; scenario_review_request; scenario_class_c; scenario_forge_tool; scenario_red_ci; scenario_force_merge
     scenario_notifications; probes
   fi
   [ "${KEEP:-0}" = 1 ] || cleanup_scratch

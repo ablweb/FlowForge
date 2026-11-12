@@ -29,7 +29,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **reviewer** | Subagent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
 | **operator policy** | Two instructions to the operator, set per project in `policy` of `.claude/wf.json` (the operator skill carries their text). `follow`: which class B tasks the reviewer agent reviews: `never`, `non-trivial` (the tasks the operator marks), `strict` (all but the tasks it marks trivial), `always` (default). `review`: which class B tasks the operator reviews itself: `none`, `exception` (default: it takes over when agents hit trouble), `risk` (the tasks it marks high risk), `both`. The operator decides at task creation, so no review is asked for that it will not give. |
-| **operator skill** | `.claude/skills/wf-operator/SKILL.md`: the operator's instructions (prompt formats, routing, what to do on each pipeline message, the tools). It travels with the project; agents do not load skills. |
+| **operator skill** | `.claude/skills/wf-operator/SKILL.md`: the operator's instructions (prompt formats, routing, what to do after a hand-back, the tools). It travels with the project; agents do not load skills. |
 | **test driver** | A main session a check script started with `claude -p` (T1, T2), standing in for the operator. Gone: the benchmark now runs through the app (`bench.sh`). |
 | **bot accounts** | Forge accounts the pipeline uses so author, approver and merger differ: `bot-dev` (pushes, opens PRs), `bot-review` (posts reviews), `bot-merge` (merges). Agents never hold their tokens. |
 | **wf-admin** | Forge admin account used only by the scripts. |
@@ -50,11 +50,10 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **PR** | Pull request on the forge: the proposal to merge a branch into `main`. |
 | **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
 | **review packet** | `.claude/wf/review/t<N>.md`, written by the hook when a PR waits for its review: the PR, its head, the forge's diff and the worktree that holds the branch's files. Agents read it; only the hook writes it. The head it was written for is kept in the state folder. |
-| **pipeline message** | What the hook has to say to the operator (the PR, CI, the next step). Shown on the user's screen and handed to the agent, which ends its turn with it, since only an agent's final answer reaches the operator's session. |
-| **final message** | The last answer of a subagent; Claude Code hands it to the hook. The developer's is one line, the commit subject and PR title; the reviewer's is its verdict. |
+| **pipeline message** | What the hook has to say to the operator (the PR, CI, the next step). Shown on the user's screen and kept as the note of the task in the state folder, which the operator asks for with `wf/status.sh PROJECT_DIR --wait N`: the hook starts after the agent has handed back, so nothing can be passed through the agent. |
+| **hand-back / final message** | A subagent ends its run with a `SubagentHandback` call; its message is the agent's final message (when the run ends with text instead, that text). The hook reads it from the transcript: for the developer one line, the commit subject and PR title; for the reviewer its verdict. |
 | **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
-| **hand-in tool** | Optional, off by default. A tool of the `wf` MCP server (`.claude/hooks/wf-tools.py`, started for the subagent by its `mcpServers` field) that an agent calls as its last act: `commit_message` (developer) and `verdict` (reviewer). It only checks the form; the hook reads the call from the agent's transcript. An agent without it hands in by its final text. |
-| **verdict** | what the reviewer hands in: `approve` alone, or `request-changes` with one `file` and `change` per required change, at most 8 (posted as `- <file>: <change>` lines). Without the tool: that form as the final message. Nothing else exists. |
+| **verdict** | what the reviewer hands in: `approve` alone, or `request-changes` with one `file` and `change` per required change, at most 8 (posted as `- <file>: <change>` lines), as its final message. Nothing else exists. |
 
 ## Pipeline
 
@@ -80,7 +79,6 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **project config / `.claude/wf.json`** | A project's own workflow rules: repositories, CI, risk classes, agent classes. Written by `mount.sh`, changed by `apply.sh`. |
 | **setup / `setup.sh`** | Putting a mounted project on the forge: its app and tasks repositories with the profiles' rules. |
 | **upgrade / `upgrade.sh`** | Bringing the template files of a mounted project (agents, pipeline scripts) up to date with `template/`: a report of what differs, and with `--apply` the replacement landed through `apply.sh`. |
-| **relay marker** | A file in the state folder (`relay-<agent_id>`) written when the hook hands its message to an agent; the agent's next stop finds it and passes silently. Good for 120 s: a stale one is ignored, one older than 5 minutes is swept. |
 | **apply / `apply.sh`** | Changing a project's rules: edit `.claude/wf.json`, render, land, update the forge's protection. |
 | **protected files** | Class C paths. Only `operator`'s force-merge can merge a PR that touches them. |
 | **`refs/wf/main`** | A local copy of the forge's `main`, refreshed by sync; the hook rebases onto it. |
@@ -121,8 +119,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (77 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (70 rows, about 8 minutes). |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (65 rows, about 7 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
@@ -132,7 +130,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
-| **automatic review start** | The pipeline starting the reviewer by itself when the hook finds that a PR needs one (`needs_review`); today the operator does it on the pipeline message. Not started. Candidate, from Claude Code's documentation and untested here: the developer gets the `Agent` tool for the reviewer only, and the hook's message to the developer (the relay) tells it to start the reviewer and act on the verdict, so the review and the fix loop stay in one warm context (Claude Code lets subagents start subagents, three layers by default). Second candidate: a background hook (`asyncRewake`) that wakes the operator's session, which still has to call the Agent tool. |
+| **automatic review start** | The pipeline starting the reviewer by itself when a PR needs one (`review:agent`); today the operator does it on the pipeline's word. Not started. Open options: a hook cannot start an agent natively and, since agents end with `SubagentHandback`, cannot pass a message through the agent either; candidates are untested (the developer gets the `Agent` tool for the reviewer only and starts it itself; a background hook that wakes the operator's session). |
 | **UI** | A user interface over the workflow. Not started. |
 | **Structurizr DSL** | Text format for architecture (C4) models. `docs/architecture.dsl` is hand-written; automating it in the pipeline is not started. |
 | **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |

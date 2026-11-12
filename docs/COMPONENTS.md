@@ -38,15 +38,15 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
 | | `upgrade.sh` | reports the template files that differ from `template/`; `--apply` replaces and lands them through `apply.sh` |
 | | `task.sh` | `new` (needs a `--target`; the risk label follows from it; a class B task gets its review labels from the operator policy, with `--review`, `--no-review`, `--high-risk`; prints the developer's prompt), `prompt N`, `list` |
-| | `status.sh` | one screen: the stack, the roles, the operator policy, open tasks, open PRs with CI and reviews, the worktrees, the pipeline's pending state; read-only |
+| | `status.sh` | one screen: the stack, the roles, the operator policy, the pipeline's last word per task (`--wait N` waits for the hook to end and prints it), open tasks, open PRs with CI and reviews, the worktrees, the pipeline's pending state; read-only |
 | | `waive.sh` | an exception: the operator drops a PR's pending review request, then wakes the pipeline: updates a branch that fell behind, merges now if CI is green, else schedules the merge again |
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
-| Checks | `env-check.sh` | the stack and the forge rules (77 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests (70 rows, about 8 minutes) |
+| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests (65 rows, about 7 minutes) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 12 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 11 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 
@@ -55,7 +55,7 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | File in the project | Role |
 |---|---|
 | `.claude/agents/developer.md`, `tester.md`, `reviewer.md` | the roles: style, judgement, `tools:` (developer and tester: Read, Edit, Write, Glob, Grep; reviewer: Read, Glob, Grep) |
-| `.claude/skills/wf-operator/SKILL.md` | the operator's instructions: prompt formats, routing, the `[pipeline]` messages, the tools. Agents do not load skills |
+| `.claude/skills/wf-operator/SKILL.md` | the operator's instructions: prompt formats, routing, the pipeline's word after a hand-back, the tools. Agents do not load skills |
 | `.claude/settings.json` | generated from `wf.json`: the allow-list and deny rules, `autoMemoryEnabled: false`, the three hooks below; no sandbox |
 | `.claude/hooks/agent-done.sh` | `SubagentStop`, timeout 360 s: the pipeline (rules 12 to 16, 19 to 21) |
 | `.claude/hooks/agent-start.sh` | `SubagentStart` (matcher: the roles): the environment context, by stage, tools read from the agent's own file |
@@ -63,7 +63,6 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`: `sync`, `push`, `pr-open`, `review-request`, `task-labels`, `automerge`, `update-branch`, `approve`, …). Called by the hook; the operator may read with it (`task-show`, `ci-log`, `pr-show`) |
 | `.claude/hooks/jail.sh` | bubblewrap around the quick check and the formatter |
 | `.claude/hooks/lib.sh`, `paths.py` | token handling, API and git helpers; the risk class of a path |
-| `.claude/hooks/wf-tools.py` | optional, off by default: the `wf` MCP server with the hand-in tools `commit_message` and `verdict`. A project enables it in an agent's `tools:`, an inline `mcpServers` entry and an allow rule. Not proven in a live session |
 | `.claude/wf.json` | the project's rules (class C, changed by `apply.sh`): forge address, repositories, CI (`image`, `full`, `fast`, `format`), risk classes with their `approver`, `policy` (`follow`, `review`), `agents.classes`, `agents.roles`. No secret, no machine path |
 | `CLAUDE.md`, `CODEOWNERS`, `.forgejo/workflows/ci.yml` | the project's facts (a skeleton; nothing tooling enforces, no access rules); generated from the risk classes; the CI file (rendered once at mount, checks out with `git` and the job token, no action download) |
 | `Makefile`, `src/`, `tests/`, `docs/` | the project itself; `sample-app/` offers `make ci` and `make ci-fast` |
@@ -85,5 +84,5 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 |---|---|
 | `docs/data/` | `benchmarks.xml` (T1, T2), the last result table of each check and benchmark |
 | `docs/architecture.dsl` | hand-written Structurizr model of the current state |
-| `~/.local/state/wf/run/` (`WF_STATE` moves it) | access tokens (mode 700), the runner's data, the receiver log, the podman socket, the hook's state (strikes, packet heads, relay markers) |
+| `~/.local/state/wf/run/` (`WF_STATE` moves it) | access tokens (mode 700), the runner's data, the receiver log, the podman socket, the hook's state (strikes, packet heads, the notes of the tasks) |
 | `.wf/` (not in git) | check outputs, `runs/`, `archive-*` of superseded attempts; no secret |

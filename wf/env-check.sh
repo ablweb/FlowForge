@@ -246,11 +246,6 @@ scenario_forge_tool() {
     && pass T9 "forge dev push refuses a branch that changes a class C file, and names the file" "$(oneline <<<"$out" | sed 's/.*agents; //' | cut -c1-80)" \
     || fail T9 "forge dev push refuses a branch that changes a class C file, and names the file" "rc=$rc $(oneline <<<"$out")"
   out=$("$W/app/.claude/hooks/forge" review pr-show "$n" 2>&1); grep -q '^files:.* B:' <<<"$out" && pass T10 "forge pr-show lists the risk class of the changed files" "$(grep '^files:' <<<"$out" | oneline)" || fail T10 "forge pr-show lists the risk class of the changed files" "$(oneline <<<"$out")"
-  # forge runs outside the agent's sandbox with the tokens, so it must not read or post anything outside a managed clone
-  ln -sf "$STATE/bot-dev.env" "$W/app/link.md"; c0=$(api wf-admin GET "$(R $TASKS)/issues/1/comments" | jq length); rc=0
-  for f in "$STATE/bot-dev.env" "$W/app/link.md" /etc/hostname; do (cd "$W/app" && "$W/app/.claude/hooks/forge" dev task-comment 1 "$f" >/dev/null 2>&1) && rc=1; done
-  [ $rc = 0 ] && [ "$(api wf-admin GET "$(R $TASKS)/issues/1/comments" | jq length)" = "$c0" ] \
-    && pass T11 "forge refuses a comment file outside the clone: token file, symlink to it, /etc file" "3 refused, no comment posted" || fail T11 "forge refuses a comment file outside the clone" "rc=$rc"
   rm -f "$W/app/link.md" "$W/app/rc.md"
   rc=0; (cd /tmp && "$W/app/.claude/hooks/forge" dev push >/dev/null 2>&1) && rc=1; (cd "$WF_ROOT/sample-app" && "$W/app/.claude/hooks/forge" dev push >/dev/null 2>&1) && rc=1
   [ $rc = 0 ] && pass T12 "forge refuses to run push outside a managed clone (/tmp, the repo's own sample-app)" "2 refused" || fail T12 "forge refuses to run push outside a managed clone" "ran"

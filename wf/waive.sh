@@ -27,7 +27,7 @@ else
   api operator POST "/repos/$app/issues/$n/comments" '{"body":"Review request waived by the operator."}' >/dev/null || true
 fi
 t=$(jq -r '.head.ref | capture("^agent/t(?<n>[0-9]+)$").n // empty' <<<"$pr")   # the pipeline's review packet of that task is no longer needed
-[ -z "$t" ] || rm -f "$STATE/hook/${app//\//_}-t$t.head" "$proj/.claude/wf/review/t$t.md"
+note=; [ -z "$t" ] || { rm -f "$STATE/hook/${app//\//_}-t$t.head" "$proj/.claude/wf/review/t$t.md"; note=$STATE/hook/note-${app//\//_}-t$t; }
 
 s=$(ci "$(api operator GET "$R" | jq -r .head.sha)")
 if [ "$s" = success ]; then   # CI is done, so no scheduled merge will fire: merge now
@@ -36,8 +36,9 @@ if [ "$s" = success ]; then   # CI is done, so no scheduled merge will fire: mer
     [ "$code" = 405 ] && grep -qi 'try again later' "$BODY" 2>/dev/null || break; sleep 2
   done
   [ "$code" = 200 ] || { say "waive.sh: merge of PR #$n answered $code: $(jq -r '.message // empty' "$BODY")"; exit 1; }
-  say "review request of PR #$n waived, merged (CI success)"
+  [ -z "$note" ] || rm -f "$note"; say "review request of PR #$n waived, merged (CI success)"
 else
   "$forge" dev automerge "$n" >/dev/null || { say "waive.sh: could not schedule the merge of PR #$n"; exit 1; }
+  [ -z "$note" ] || echo "PR #$n: the review request was waived; CI is $s, the forge merges it when it is green" >"$note"
   say "review request of PR #$n waived; CI is $s, the forge merges it when it is green"
 fi

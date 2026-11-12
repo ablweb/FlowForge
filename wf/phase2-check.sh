@@ -15,8 +15,6 @@ HOOK= JAIL=   # the scripts of the project under test (its .claude/hooks), set o
 
 hookin() { # TYPE CWD TASK LAST [ID]: the SubagentStop input Claude Code sends; the prompt goes into a transcript file
   local id=${5:-$(basename "$2")-$1} p
-  rm -f "$STATE/hook/relay-$id"   # each call is a new finish: the agent has passed the previous message on
-  [ "${NUDGE:-off}" = on ] || : >"$STATE/hook/nudge-$id"   # by default the agent was already sent back once: its text is read as it is (NUDGE=on: the marker is the hook's own)
   if [ -z "$3" ]; then p="Do the thing."; elif [ "$1" = reviewer ]; then p="Review task #$3."; else p="Task #$3: probe."; fi
   jq -nc --arg p "$p" '{type: "user", isSidechain: true, message: {role: "user", content: $p}}' >"$W/tr-$id.jsonl"
   [ -z "${CALL:-}" ] || jq -nc --arg n "${CALL%%|*}" --argjson i "${CALL#*|}" '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "t1", name: $n, input: $i}]}}' >>"$W/tr-$id.jsonl"   # CALL='tool|{input}': the hand-in call in the transcript
@@ -108,17 +106,16 @@ More words the agent wrote."; rc=$?; n=$(prn "docs: probe h9")
   [ $rc = 0 ] && grep -q 'it needs a review' "$W/hout" && [ -n "$n" ] && [ "$(pr_field "$n" .merged)" = false ] && [ "$(pr_field "$n" .state)" = open ] \
     && grep -q '+def probe_h11' "$P/.claude/wf/review/t2.md" && grep -q '.claude/worktrees/b1/' "$P/.claude/wf/review/t2.md" && [ "$(cat "$(keyfile 2)")" = "$(pr_field "$n" .head.sha)" ] \
     && pass H11 "class B: CI green, PR waits for the review; the packet holds the forge's diff, the worktree and (in .wf/run) the head" "#$n" || fail H11 "class B pipeline and packet" "rc=$rc n=$n $(hout)"
-  jq -e '.hookSpecificOutput.additionalContext | test("final answer must be exactly") and test("Review task #2")' "$W/hout" >/dev/null && [ -e "$STATE/hook/relay-b1-developer" ] \
-    && jq -nc --arg c "$f" '{agent_type: "developer", agent_id: "b1-developer", cwd: $c}' | "$HOOK" >"$W/hout2" 2>&1 && [ ! -s "$W/hout2" ] && [ ! -e "$STATE/hook/relay-b1-developer" ] \
-    && pass H26 "the pipeline's message reaches the operator through the agent: handed to it, its next stop let through silently" || fail H26 "relay to the operator" "$(oneline <"$W/hout")"
+  [ ! -s "$W/herr" ] && ! jq -e '.hookSpecificOutput' "$W/hout" >/dev/null 2>&1 && grep -q 'it needs a review' "$STATE/hook/note-${OWNER}_${APP}-t2" && [[ $("$WF_ROOT/wf/status.sh" "$P" --wait 2 2>&1) == *"it needs a review"* ]] \
+    && pass H26 "the hook's word for the operator is kept in the state folder (the note of the task) and wf/status.sh --wait prints it; nothing is passed through the agent" || fail H26 "note for the operator" "$(oneline <"$W/hout") $(cat "$STATE/hook/note-${OWNER}_${APP}-t2" 2>/dev/null)"
   hook developer "$f" 2 "feat: probe h11"; rc=$?   # run again, nothing changed since the packet: no second PR, the developer is asked for the change
   expect H12 "the hook run again opens no second PR (it asks the developer for the change instead)" "$(nprs "feat: probe h11") rc=$rc" "1 rc=2"
-  local o1 o2   # a relay marker is good for RELAY_TTL (120 s); an older one is stale and swept
-  : >"$STATE/hook/relay-st1"; : >"$STATE/hook/relay-st2"; : >"$STATE/hook/relay-st3"; touch -d '3 minutes ago' "$STATE/hook/relay-st2"; touch -d '10 minutes ago' "$STATE/hook/relay-st3"
-  o1=$(jq -nc '{agent_type: "developer", cwd: "/tmp", agent_id: "st1"}' | "$HOOK" 2>&1); o2=$(jq -nc '{agent_type: "developer", cwd: "/tmp", agent_id: "st2"}' | "$HOOK" 2>&1)
-  [ -z "$o1" ] && grep -q 'names no task' <<<"$o2" && [ ! -e "$STATE/hook/relay-st1" ] && [ ! -e "$STATE/hook/relay-st3" ] \
-    && pass H27 "relay marker: a fresh one lets the agent stop, a stale one is ignored (the pipeline runs), an old one is swept" || fail H27 "relay marker expiry" "fresh='$o1' stale='$(oneline <<<"$o2")'"
-  rm -f "$STATE"/hook/relay-st*
+  local hb sub1 rc1 rc2 n84   # an agent that hands back with SubagentHandback has no final text: the call's message is its word; its next finish, seconds later, ships too
+  hb=$(mkwt hb1); edit B h84 "$hb"
+  CALL='SubagentHandback|{"message":"feat: via the hand-back"}' hook developer "$hb" 84 ""; rc1=$?; n84=$(prn "feat: via the hand-back"); sub1=$(git -C "$hb" log -1 --format=%s)
+  edit A h84b "$hb"; CALL='SubagentHandback|{"message":"docs: second round"}' hook developer "$hb" 84 ""; rc2=$?
+  [ $rc1 = 0 ] && [ $rc2 = 0 ] && [ -n "$n84" ] && [ "$sub1" = "feat: via the hand-back" ] && [ "$(git -C "$hb" log -1 --format=%s)" = "docs: second round" ] && [ "$(pr_field "$n84" .head.sha)" = "$(git -C "$hb" rev-parse HEAD)" ] \
+    && pass H27 "an agent that hands back with SubagentHandback: the call's message is the commit subject and PR title, and its next finish seconds later ships as well" "#$n84" || fail H27 "hand-back message and second finish" "rc=$rc1/$rc2 n=$n84 sub='$sub1' $(hout)"
 
   hook reviewer "$P" 2 "Looks fine to me." rv; rc=$?
   [ $rc = 2 ] && grep -q "verdict: approve" "$W/herr" && [ "$(posted "$n")" = 0 ] && pass H13 "reviewer whose final message has no verdict line: feedback, nothing posted" || fail H13 "reviewer without a verdict" "rc=$rc $(hout)"
@@ -145,19 +142,6 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   [ $rc = 0 ] && [ "$got" = "- src/wordtools/text.py: rename probe_h11
 - docs/usage.md: mention it" ] && grep -q 'src/wordtools/text.py: rename' "$W/hout" && ! grep -q "$P" "$W/hout" \
     && pass H31 "a review names files relative to the project root: the worktree and project paths are stripped before it is posted and relayed" || fail H31 "relative paths in a review" "rc=$rc body='$got'"
-  fresh rv4; CALL='mcp__wf__verdict|{"verdict":"request-changes","changes":[{"file":"src/wordtools/text.py","change":"rename probe_h11"},{"file":"docs/usage.md","change":"mention it"}]}' hook reviewer "$P" 2 "" rv4; rc=$?; sleep 3
-  got=$(api wf-admin GET "$(R $APP)/pulls/$n/reviews" | jq -r '[.[] | select(.state == "REQUEST_CHANGES")] | last | .body')
-  [ $rc = 0 ] && [ "$got" = "- src/wordtools/text.py: rename probe_h11
-- docs/usage.md: mention it" ] && grep -q 'docs/usage.md: mention it' "$W/hout" \
-    && pass H32 "reviewer: the review handed in with the verdict tool is posted as lines '- file: change', whatever the final text says" || fail H32 "verdict tool" "rc=$rc body='$got' $(hout)"
-  sed -i 's/^tools: .*/&, mcp__wf__verdict/' "$P/.claude/agents/reviewer.md"   # a project that enables the hand-in tool
-  fresh rv5; rm -f "$STATE/hook/nudge-rv5"; r0=$(posted "$n"); NUDGE=on hook reviewer "$P" 2 "verdict: request-changes
-- a.py: b" rv5; rc=$?; r1=$(posted "$n"); local ne; ne=$(cat "$W/herr")
-  NUDGE=on hook reviewer "$P" 2 "verdict: request-changes
-- a.py: b" rv5; local rc2=$?; r2=$(posted "$n")
-  [ $rc = 2 ] && [[ $ne == *mcp__wf__verdict* ]] && [ "$r1" = "$r0" ] && [ $rc2 = 0 ] && [ "$r2" -gt "$r1" ] \
-    && pass H33 "an agent that has the verdict tool and does not use it is sent back once; the second time its text is read as it is" || fail H33 "nudge to the verdict tool" "rc=$rc rc2=$rc2 posted $r0/$r1/$r2"
-  git -C "$P" checkout -q -- .claude/agents/reviewer.md; fresh rv5; rm -f "$STATE/hook/nudge-rv5"
   hook reviewer "$P" 2 "verdict: approve" rv2; rc=$?
   if [ $rc = 0 ] && wait_merged "$n" 120 && [ ! -e "$P/.claude/wf/review/t2.md" ]; then pass H18 "reviewer: approve posted, the scheduled merge fires by itself, the packet is removed" "$(reviews "$n")"
   else fail H18 "approve then scheduled merge" "rc=$rc $(hout) merged=$(pr_field "$n" .merged) posted=$(posted "$n")"; fi
@@ -193,15 +177,6 @@ Please rename probe_h11." rv; rc=$?; sleep 10
   got=$(git -C "$f" show HEAD:src/wordtools/text.py 2>/dev/null)
   [ $rc = 0 ] && grep -q 'probe_l1' <<<"$got" && ! grep -q ' $' <<<"$got" && ! grep -q '^import json' <<<"$got" && [ -n "$(prn "feat: probe l1")" ] \
     && pass H30 "the project's formatter runs on the changed files before the check: trailing whitespace and an unused import never reach lint, the PR opens" || fail H30 "formatter before the quick check" "rc=$rc $(hout)"
-  f=$(mkwt t1); edit A t1 "$f"; CALL='mcp__wf__commit_message|{"message":"docs: via the tool"}' hook developer "$f" 51 "a long final text that nobody reads"; rc=$?
-  [ $rc = 0 ] && [ -n "$(prn "docs: via the tool")" ] && [ -z "$(prn "a long final text that nobody reads")" ] \
-    && pass H34 "developer: the commit message handed in with the tool is the commit subject and the PR title, whatever the final text says" || fail H34 "commit message tool" "rc=$rc $(hout)"
-  sed -i 's/^tools: .*/&, mcp__wf__commit_message/' "$P/.claude/agents/developer.md"   # a project that enables the commit message tool
-  f=$(mkwt t2); edit README t2 "$f"; rm -f "$STATE/hook/nudge-t2-developer"; NUDGE=on hook developer "$f" 52 "docs: text second"; rc=$?; n0=$(nprs "docs: text second"); ne=$(cat "$W/herr")
-  NUDGE=on hook developer "$f" 52 "docs: text second"; local rc2=$?
-  [ $rc = 2 ] && [[ $ne == *mcp__wf__commit_message* ]] && [ "$n0" = 0 ] && [ $rc2 = 0 ] && [ "$(nprs "docs: text second")" = 1 ] \
-    && pass H35 "a developer that has the commit message tool and does not use it is sent back once, nothing committed; the second time its first line is the subject" || fail H35 "nudge to the commit message tool" "rc=$rc rc2=$rc2 n0=$n0"
-  git -C "$P" checkout -q -- .claude/agents/developer.md
   f=$(mkwt tz1); edit B tz1 "$f"; hook tester "$f" 61 "test: x"; rc=$?
   [ $rc = 0 ] && grep -q 'outside its zone' "$W/hout" && grep -q 'src/wordtools/text.py' "$W/hout" && [ -z "$(prn "test: x")" ] \
     && pass H36 "a role with its own zone (tester: class A): a change to the code under test stops the pipeline and goes to the operator, nothing is shipped" || fail H36 "tester zone" "rc=$rc $(hout)"
@@ -226,7 +201,7 @@ Please rename probe_h11." rv; rc=$?; sleep 10
 scenario_hook_requests() { # the task's review labels (the operator's policy) make the hook ask for a review; a task without them merges by itself
   local P=$W/projrq n1 n2 n3 wt rc k lid labels
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
-  checkout_of "$APP" "$P" || { fail H27 "project checkout of the scratch repo" "clone failed"; return; }
+  checkout_of "$APP" "$P" || { fail H39 "project checkout of the scratch repo" "clone failed"; return; }
   HOOK=$P/.claude/hooks/agent-done.sh
   labels=$(api operator GET "$(R $TASKS)/labels?limit=50")
   mktask() { # NUMBER LABEL...: an issue with exactly that number (earlier numbers are padded) and those labels
@@ -238,19 +213,19 @@ scenario_hook_requests() { # the task's review labels (the operator's policy) ma
   k=$(mktask 81 review:agent); wt=$(mkwt rq1); edit A h27 "$wt"
   hook developer "$wt" "$k" "docs: probe h27"; rc=$?; n1=$(prn "docs: probe h27"); sleep 15
   [ $rc = 0 ] && [ "$k" = 81 ] && grep -q 'it needs a review' "$W/hout" && [ "$(reviews "$n1")" = "bot-review:REQUEST_REVIEW" ] && [ "$(pr_field "$n1" .merged)" = false ] && [ -f "$P/.claude/wf/review/t81.md" ] \
-    && pass H27 "a class A PR of a task labelled review:agent: the hook asks bot-review, writes the packet, the forge holds the merge although CI is green" "#$n1" || fail H27 "review:agent" "rc=$rc k=$k $(hout) $(reviews "$n1")"
+    && pass H39 "a class A PR of a task labelled review:agent: the hook asks bot-review, writes the packet, the forge holds the merge although CI is green" "#$n1" || fail H39 "review:agent" "rc=$rc k=$k $(hout) $(reviews "$n1")"
   hook reviewer "$P" 81 "verdict: approve" rv27; rc=$?
-  [ $rc = 0 ] && wait_merged "$n1" 60 && pass H28 "the reviewer's approval releases it and the forge merges" "$(reviews "$n1")" || fail H28 "approval merges" "rc=$rc $(hout)"
+  [ $rc = 0 ] && wait_merged "$n1" 60 && pass H40 "the reviewer's approval releases it and the forge merges" "$(reviews "$n1")" || fail H40 "approval merges" "rc=$rc $(hout)"
   k=$(mktask 82 review:operator); wt=$(mkwt rq2); edit A h29 "$wt"
   hook developer "$wt" "$k" "docs: probe h29"; rc=$?; n2=$(prn "docs: probe h29"); sleep 15
   [ $rc = 0 ] && grep -q "waits for the operator's review" "$W/hout" && [ "$(reviews "$n2")" = "operator:REQUEST_REVIEW" ] && [ "$(pr_field "$n2" .merged)" = false ] && [ ! -e "$P/.claude/wf/review/t82.md" ] \
-    && out=$("$WF_ROOT/wf/approve.sh" "$P" "$n2" 2>&1) && [ "$(pr_field "$n2" .merged)" = true ] \
-    && pass H29 "review:operator: the hook asks the operator, the merge waits, approve.sh (the operator's own approval) releases it, no force-merge" "$(oneline <<<"$out")" || fail H29 "review:operator" "rc=$rc $(hout) $(reviews "$n2") $out"
+    && out=$("$WF_ROOT/wf/approve.sh" "$P" "$n2" 2>&1) && [ "$(pr_field "$n2" .merged)" = true ] && [ ! -e "$STATE/hook/note-${OWNER}_${APP}-t82" ] \
+    && pass H41 "review:operator: the hook asks the operator, the merge waits, approve.sh (the operator's own approval) releases it, no force-merge" "$(oneline <<<"$out")" || fail H41 "review:operator" "rc=$rc $(hout) $(reviews "$n2") $out"
   k=$(mktask 83 review:agent review:operator); wt=$(mkwt rq3); edit A h30 "$wt"
   hook developer "$wt" "$k" "docs: probe h30"; rc=$?; n3=$(prn "docs: probe h30"); sleep 15
   [ $rc = 0 ] && grep -q "also waits for the operator's review" "$W/hout" && hook reviewer "$P" 83 "verdict: approve" rv30 && grep -q "still waits for the operator's review" "$W/hout" && [ "$(pr_field "$n3" .merged)" = false ] \
     && out=$("$WF_ROOT/wf/approve.sh" "$P" "$n3" 2>&1) && [ "$(pr_field "$n3" .merged)" = true ] \
-    && pass H30 "both labels: after the reviewer's approval the PR still waits for the operator's review, whose approval then merges it" "#$n3" || fail H30 "both reviews" "rc=$rc $(hout) $(reviews "$n3") $out"
+    && pass H42 "both labels: after the reviewer's approval the PR still waits for the operator's review, whose approval then merges it" "#$n3" || fail H42 "both reviews" "rc=$rc $(hout) $(reviews "$n3") $out"
 }
 
 scenario_hookpar() {
@@ -329,13 +304,6 @@ scenario_mount() {
   [[ $e1 == *"Your tools: Read, Edit, Write, Glob, Grep."* && $e1 == *"Your final message is exactly one line"* && $e1 == *"no shell"* && $e1 == *"target files"* && $e1 == *"only if one fails"* && $e2 == *"Your tools: Read, Glob, Grep."* && $e2 == *"Your final message is the verdict"* && $e3 == *"Your tools: Read, Bash."* && $e3 != *"no shell"* && $e3 == *"Your final message is exactly one line"* ]] \
     && [ -z "$(echo '{"agent_type":"Explore"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh")" ] && jq -e '.hooks.SubagentStart[0].matcher == "developer|reviewer|tester"' "$P/.claude/settings.json" >/dev/null \
     && pass M12 "agent-start.sh tells a developer and a reviewer their environment, the tools read from their own agent file; other agents get nothing" || fail M12 "agent environment" "$e1 | $e2 | $e3"
-  local srv; srv=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verdict","arguments":{"verdict":"request-changes","changes":[{"file":"a.py","change":"x"}]}}}' \
-    '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"verdict","arguments":{"verdict":"approve","changes":[{"file":"a","change":"b"}]}}}' \
-    '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"commit_message","arguments":{"message":"a\nb"}}}' '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"commit_message","arguments":{"message":"feat: add x"}}}' \
-    | python3 "$P/.claude/hooks/wf-tools.py" | jq -sc '[.[] | [.id, (.result.tools // [] | map(.name) | join(",")), (.result.isError // false)]]')
-  [ "$srv" = '[[1,"",false],[2,"commit_message,verdict",false],[3,"",false],[4,"",true],[5,"",true],[6,"",false]]' ] \
-    && pass M13 "wf-tools.py answers as an MCP server over stdio: lists the two hand-in tools, accepts a well-formed call, refuses a malformed one" || fail M13 "wf-tools.py protocol" "$srv"
   cp "$WF_ROOT/template/.claude/agents/developer.md" "$P/.claude/agents/developer.md"   # (M12 changed its tools)
   local roles; roles=$(jq -c '.agents.roles' "$P/.claude/wf.json")
   printf -- '---\nname: scout\ntools: Read, Grep\n---\nYou scout.\n' >"$P/.claude/agents/scout.md"

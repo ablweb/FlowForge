@@ -40,13 +40,12 @@ def project_config(app, tasks, image, full, fast, fmt=""):
 
 STAGES = ("implement", "review", "report")
 POLICY = {"follow": ("never", "non-trivial", "strict", "always"), "review": ("none", "exception", "risk", "both")}
-DEFAULT_ROLES = {"developer": "implement", "reviewer": "review"}
 
 
 def roles_of(p):
-    """The roles of a project as {name: (stage, classes or None)}; a wf.json without `agents.roles` has the two default roles."""
+    """The roles of a project as {name: (stage, classes or None)}."""
     out = {}
-    for name, spec in ((p.get("agents") or {}).get("roles") or DEFAULT_ROLES).items():
+    for name, spec in ((p.get("agents") or {}).get("roles") or {}).items():
         out[name] = (spec, None) if isinstance(spec, str) else (spec.get("stage"), spec.get("classes"))
     return out
 
@@ -74,6 +73,8 @@ def check(p, directory=None):
         value = (p.get("policy") or {}).get(key)
         if value is not None and value not in allowed:
             errors.append(f"policy.{key} must be one of {', '.join(allowed)}")
+    if not roles_of(p):
+        errors.append("agents.roles is missing: name the project's roles (the agent files and their stages, see wf.yml)")
     zone = (p.get("agents") or {}).get("classes")
     if not isinstance(zone, list) or not set(zone) <= set(risk) - {"C"}:
         errors.append("agents.classes must name risk classes other than C (class C is infrastructure, never the agents')")

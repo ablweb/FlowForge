@@ -1,4 +1,4 @@
-# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-11.
+# phase2-check, model-free groups (hook, hookpar, jail, mount, project), 2026-11-12.
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
@@ -17,9 +17,9 @@ H08   PASS  five rounds of feedback, then the hook gives up and tells the operat
 H09   PASS  class A: the hook commits as bot-dev with the agent's first line as subj #1
 H10   PASS  class A: merged by bot-merge on its own, branch deleted, task closed     labels: status:in-review
 H11   PASS  class B: CI green, PR waits for the review; the packet holds the forge's #2
-H26   PASS  the pipeline's message reaches the operator through the agent: handed to 
+H26   PASS  the hook's word for the operator is kept in the state folder (the note o 
 H12   PASS  the hook run again opens no second PR (it asks the developer for the cha 1 rc=2
-H27   PASS  relay marker: a fresh one lets the agent stop, a stale one is ignored (t 
+H27   PASS  an agent that hands back with SubagentHandback: the call's message is th #3
 H13   PASS  reviewer whose final message has no verdict line: feedback, nothing post 
 H14   PASS  reviewer of a task without a packet: the operator is told, nothing poste 
 H15   PASS  request-changes without comments: feedback, nothing posted               
@@ -27,29 +27,25 @@ H16   PASS  a verdict on a head other than the PR's is refused (the review is bo
 H17   PASS  reviewer: request-changes posted with its comments, PR not merged, the c bot-review:REQUEST_CHANGES
 H29   PASS  a developer that finishes after a review without a change gets feedback, 
 H31   PASS  a review names files relative to the project root: the worktree and proj 
-H32   PASS  reviewer: the review handed in with the verdict tool is posted as lines  
-H33   PASS  an agent that has the verdict tool and does not use it is sent back once 
-H18   PASS  reviewer: approve posted, the scheduled merge fires by itself, the packe bot-review:REQUEST_CHANGES bot-review:REQUEST_CHANGES bot-review:REQUEST_CHANGES bot-review:REQUEST_CHANGES bot-review:APPROVED
+H18   PASS  reviewer: approve posted, the scheduled merge fires by itself, the packe bot-review:REQUEST_CHANGES bot-review:REQUEST_CHANGES bot-review:APPROVED
 H19   PASS  red CI (slow test): the log comes back to the developer                  FAIL: test_slow (test_cli_golden.Slowh19Test.test_slow) 
-H20   PASS  after the fix (files only, the hook commits): CI green, same PR          #3
+H20   PASS  after the fix (files only, the hook commits): CI green, same PR          #4
 H21   PASS  the merge scheduled in round 1 still fires after the fix push            
 H22   PASS  branch cut from an old main that conflicts with it: the change is put on 
 H07   PASS  conflict markers left in a file: feedback, nothing committed             
-H22b  PASS  after the markers are resolved (files only): committed on main, CI green #4
-H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #5
-H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #6
+H22b  PASS  after the markers are resolved (files only): committed on main, CI green #5
+H23   PASS  branch cut from an old main without conflict: rebased by the hook, CI gr #6
+H24   PASS  approval of a PR that fell behind main: the hook updates the branch firs #7
 H30   PASS  the project's formatter runs on the changed files before the check: trai 
-H34   PASS  developer: the commit message handed in with the tool is the commit subj 
-H35   PASS  a developer that has the commit message tool and does not use it is sent 
 H36   PASS  a role with its own zone (tester: class A): a change to the code under t 
 H37   PASS  the same role changing class A files only: the pipeline ships them like  
 H38   PASS  the report stage ships nothing and says nothing (its final message is th 
-H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 27f7340
-H27   PASS  a class A PR of a task labelled review:agent: the hook asks bot-review,  #12
-H28   PASS  the reviewer's approval releases it and the forge merges                 bot-review:APPROVED
-H29   PASS  review:operator: the hook asks the operator, the merge waits, approve.sh PR #13 approved by the operator, merged 
-H30   PASS  both labels: after the reviewer's approval the PR still waits for the op #14
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #15 #16
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 9ab0796
+H39   PASS  a class A PR of a task labelled review:agent: the hook asks bot-review,  #11
+H40   PASS  the reviewer's approval releases it and the forge merges                 bot-review:APPROVED
+H41   PASS  review:operator: the hook asks the operator, the merge waits, approve.sh PR #12 approved by the operator, merged 
+H42   PASS  both labels: after the reviewer's approval the PR still waits for the op #13
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #14 #15
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
@@ -62,7 +58,6 @@ M9    PASS  apply.sh changes a rule: lib/** becomes class B, the agents may edit
 M10   PASS  apply.sh refuses a rule that gives class C to the agents, .claude/wf.jso 
 M11   PASS  upgrade.sh reports the template files that differ or are missing, --appl 
 M12   PASS  agent-start.sh tells a developer and a reviewer their environment, the t 
-M13   PASS  wf-tools.py answers as an MCP server over stdio: lists the two hand-in t 
 M14   PASS  roles are mapped to stages in wf.json: the environment text follows the  
 P01   PASS  setup.sh puts a mounted project on the forge: its history on main, bots, wfcheck-proj, wfcheck-proj-tasks
 P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
@@ -72,4 +67,4 @@ P05   PASS  waive.sh: the operator waives the review request of a class B PR, th
 P07   PASS  task.sh labels a class B task by the operator policy (follow: always      strict | non-trivial | never; review: risk | both), a class A task never; apply.sh refuses an unknown policy value|review:agent | review:agent |  |  | review:agent | review:operator | review:agent,review:operator |  | 
 P06   PASS  status.sh shows the stack, the project's roles, its open tasks and pull  
 
-0 checks failed, 70 rows total, 463s
+0 checks failed, 65 rows total, 446s

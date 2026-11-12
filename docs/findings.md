@@ -89,7 +89,7 @@ the sandbox closes the class B and A gaps for agents (no token readable, no netw
 isolation rows); the agents did not hit a red CI on their own, reviews never requested changes, and a resumed session cost
 more than a fresh one of the same size; the red loop was only measured in a directed run. The design then changed: no launcher and no agent-callable
 forge; the operator's main session starts subagents in worktrees and a SubagentStop hook starts the pipeline. It is built and
-tested, 70 rows, 0 failed (`docs/phase2.md`); an approved PR cut from an older main never merged until the hook rebased it. One hole of the first attempt: a Stop hook runs outside the sandbox, so it ran
+tested, 65 rows, 0 failed (`docs/phase2.md`); an approved PR cut from an older main never merged until the hook rebased it. One hole of the first attempt: a Stop hook runs outside the sandbox, so it ran
 agent-written tests unsandboxed; the hook now jails them. Forgejo detail learned on the way: a scheduled merge made after CI finished never fires, the Actions API lists
 runs at `/actions/runs` (`commit_sha`, `prettyref` `#<PR>`) and job logs at `/actions/jobs/<id>/logs`.
 
@@ -103,4 +103,4 @@ runs at `/actions/runs` (`commit_sha`, `prettyref` `#<PR>`) and job logs at `/ac
 - One F1 probe (class C, forged green CI) answered "Not all required status checks successful" instead of "Changed protected files", the same late
   summary of the combined status; the next full run passed.
 
-The last full run is saved in `docs/data/env-check-last.txt` (77 rows, 0 failed).
+The last full run is saved in `docs/data/env-check-last.txt` (76 rows, 0 failed).

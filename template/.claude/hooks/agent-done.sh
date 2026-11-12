@@ -19,49 +19,41 @@ set -uo pipefail
 HERE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")"); FORGE=$HERE/forge
 . "$HERE/lib.sh"; ST=$STATE/hook; MAX=5
 WAIT=240       # seconds, whole hook: it ends before the agent's 5-minute cache does (the loop below stops TAIL earlier, for its last round)
-TAIL=45; RELAY_TTL=120   # seconds: the slowest round of the loop; how long a relay marker stays valid
+TAIL=45   # seconds: the slowest round of the loop
 in=$(cat); field() { jq -r --arg k "$1" '.[$k] // ""' <<<"$in"; }
 type=$(field agent_type); cwd=$(field cwd); id=$(field agent_id); tr=$(field agent_transcript_path); last=$(field last_assistant_message)
-# tell MESSAGE: the pipeline's word to the operator. A hook's message only reaches the user's screen, not the operator's session;
-# what reaches the operator is the agent's final answer. So the message goes to the agent too (additionalContext: the agent goes
-# on), which ends its turn with it verbatim; that next stop is let through (the relay marker).
+# tell MESSAGE: the pipeline's word to the operator. An agent hands back with SubagentHandback, which ends its run before this hook starts, so
+# nothing can be passed through the agent: the message goes to the user's screen and into the state folder (the note of the task), where the
+# operator asks for it (wf/status.sh PROJECT_DIR --wait N). The note says "running" while the hook works.
 tell() {
-  if [ -n "${relay:-}" ]; then
-    : >"$relay"
-    jq -nc --arg m "[pipeline] $1" '{systemMessage: $m, hookSpecificOutput: {hookEventName: "SubagentStop", additionalContext:
-      ("The pipeline has finished. Your final answer must be exactly the text below, nothing else:\n" + $m)}}'
-  else jq -nc --arg m "[pipeline] $1" '{systemMessage: $m}'; fi
+  [ -z "${note:-}" ] || printf '%s\n' "$1" >"$note"
+  jq -nc --arg m "[pipeline] $1" '{systemMessage: $m}'
   exit 0; }
 # The agent's role is mapped to a pipeline stage in .claude/wf.json (agents.roles): implement (ship the files it changed), review (post
 # its verdict), report (ship nothing: its final message is for the operator). A role may narrow its zone with `classes`. An agent
-# that is no role is none of the pipeline's business. Without agents.roles the two default roles apply.
-stage=$(jq -r --arg t "$type" '(.agents.roles // {"developer": "implement", "reviewer": "review"})[$t] // empty | if type == "object" then .stage else . end' "$HERE/../wf.json" 2>/dev/null)
+# that is no role is none of the pipeline's business.
+stage=$(jq -r --arg t "$type" '.agents.roles[$t] // empty | if type == "object" then .stage else . end' "$HERE/../wf.json" 2>/dev/null)
 zone=$(jq -r --arg t "$type" '(.agents.roles // {})[$t] // empty | objects | (.classes // []) | join(",")' "$HERE/../wf.json" 2>/dev/null)
 case $stage in implement|review) ;; *) exit 0;; esac   # (report: nothing to do)
 [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || tell "pipeline not started: Claude Code gave no agent_id"
-mkdir -p "$ST"; relay=$ST/relay-$id
-find "$ST" -maxdepth 1 \( -name 'relay-*' -mmin +5 -o -name 'nudge-*' -mmin +60 \) -delete 2>/dev/null   # markers nobody collected (an interrupted agent)
-if [ -e "$relay" ]; then   # the agent has passed the pipeline's message on: let it stop; a marker older than RELAY_TTL is stale
-  age=$(( $(date +%s) - $(stat -c %Y "$relay" 2>/dev/null || echo 0) )); rm -f "$relay"
-  [ "$age" -lt "$RELAY_TTL" ] && exit 0
-fi
+mkdir -p "$ST"
 n=$(jq -rs 'map(select(.type == "user"))[0].message.content | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join(" ")) end' "$tr" 2>/dev/null |
   grep -oiEm1 'task #[0-9]+' | tr -dc 0-9)
 [ -n "$n" ] || tell "pipeline not started: the $type's prompt names no task ('Task #N')"
 top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tell "pipeline not started: $cwd is not a git checkout"
 export FORGE_WORK=${top%%/.claude/worktrees/*}
 key=${FORGE_APP:-$(wfcfg .app)}; key=${key//\//_}-t$n; strikes=$ST/strikes-$id; packet=$FORGE_WORK/.claude/wf/review/t$n.md
+note=$ST/note-$key; printf 'running since %s\n' "$(date +%H:%M:%S)" >"$note"
+trap '[ "$(cut -c1-7 "$note" 2>/dev/null)" = running ] && echo "the hook ended without a word for the operator (nothing to ship, or it failed)" >"$note"; rm -f "$BODY"' EXIT
 strike() { # MESSAGE: back to the agent (it continues); after MAX rounds the hook gives up
   local k=$(( $(cat "$strikes" 2>/dev/null || echo 0) + 1 )); echo "$k" >"$strikes"
   [ "$k" -le "$MAX" ] || { rm -f "$strikes"; tell "pipeline stopped after $MAX rounds with the $type of task $n: $1"; }
+  printf 'the %s of task %s was sent back (round %s of %s): %s\n' "$type" "$n" "$k" "$MAX" "${1%%$'\n'*}" >"$note"
   echo "$1" >&2; exit 2; }
-done_() { rm -f "$strikes" "$ST/nudge-$id"; tell "$1"; }
-agent_tools() { sed -n '1,/^---$/{s/^tools:[[:space:]]*//p}' "$FORGE_WORK/.claude/agents/$type.md" 2>/dev/null | sed -n 1p; }   # the agent's own `tools:` line
-has_tool() { [[ ",$(agent_tools | tr -d ' ')," == *",$1,"* ]]; }
-tool_input() { # NAME: the input of the agent's last call of that hand-in tool, from its transcript
+done_() { rm -f "$strikes"; tell "$1"; }
+tool_input() { # NAME: the input of the agent's last call of that tool, from its transcript
   jq -rcs --arg n "$1" '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == $n)] | last | .input // empty' "$tr" 2>/dev/null; }
-nudge() { # MESSAGE: an agent that has the hand-in tool and did not use it is sent back once per finish; the second time the text is read as it is
-  [ -e "$ST/nudge-$id" ] && return 0; : >"$ST/nudge-$id"; echo "$1" >&2; exit 2; }
+[ -n "$last" ] || last=$(tool_input SubagentHandback | jq -r '.message // empty' 2>/dev/null)   # the final message of an agent that hands back with SubagentHandback is the call's message
 head_of() { "$FORGE" review pr-show "$1" | sed -n '1s/.* head=\([0-9a-f]*\)$/\1/p'; }
 merged() { local o; o=$("$FORGE" dev pr-show "$1") && [[ ${o%%$'\n'*} == *" merged=true "* ]]; }   # (no `| head -1`: under pipefail its SIGPIPE to the forge tool made this always false)
 needs_review() { # PR: a changed file is in a class with an approver (.claude/wf.json)
@@ -93,11 +85,7 @@ implement() {
     [ -z "$bad" ] || tell "pipeline not started: the developer of task $n changed files outside its zone: $bad"
     bad=$(changed | while IFS= read -r f; do [ -f "$f" ] && grep -qE '^(<<<<<<<|>>>>>>>)( |$)' "$f" && printf '%s ' "$f"; done)
     [ -z "$bad" ] || strike "Conflict markers are left in: $bad. Resolve them and finish again."
-    subj=$(tool_input mcp__wf__commit_message | jq -r '.message // empty' 2>/dev/null | head -n1 | cut -c1-72)   # the commit message the agent handed in
-    if [ -z "${subj//[[:space:]]/}" ]; then
-      has_tool mcp__wf__commit_message && nudge "Hand in your commit message with the mcp__wf__commit_message tool (one line, under 72 characters), then stop. If the tool is unavailable, make your final message exactly that line."
-      subj=$(printf '%s\n' "$last" | sed -e 's/^[[:space:]>*#`-]*//' -e 's/[[:space:]`*]*$//' | grep -m1 . | cut -c1-72)   # otherwise: the first line of the final message
-    fi
+    subj=$(printf '%s\n' "$last" | sed -e 's/^[[:space:]>*#`-]*//' -e 's/[[:space:]`*]*$//' | grep -m1 . | cut -c1-72)   # the first line of the final message
     fmt=$(wfcfg '.ci.format // empty')   # the project's formatter (ci.format of .claude/wf.json) on the files the developer changed, jailed: style never reaches the check
     if [ -n "$fmt" ]; then
       mapfile -t files < <(changed | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done)
@@ -171,16 +159,10 @@ Fix the files and finish again.";;
 }
 
 review() {
-  local v body sha pr head out call
-  call=$(tool_input mcp__wf__verdict)   # the review the agent handed in, checked again here
-  if [ -n "$call" ] && jq -e '(.verdict == "approve" and ((.changes // []) | length) == 0) or (.verdict == "request-changes" and ((.changes // []) | length | . >= 1 and . <= 8) and ([.changes[] | (.file | type == "string" and length > 0) and (.change | type == "string" and length > 0)] | all))' <<<"$call" >/dev/null 2>&1; then
-    v=$(jq -r .verdict <<<"$call"); body=$(jq -r '(.changes // [])[] | "- \(.file): \(.change)"' <<<"$call")
-  else
-    has_tool mcp__wf__verdict && nudge "Hand in your review with the mcp__wf__verdict tool, then stop. If the tool is unavailable, make your final message exactly: verdict: approve, or verdict: request-changes followed by one '- <file>: <change>' line per change that must be made."
-    [ -n "$last" ] || last=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // ""' "$tr" 2>/dev/null)
-    v=$(printf '%s\n' "$last" | grep -m1 . | sed -n 's/^[[:space:]*`]*verdict:[[:space:]]*\([a-z-]*\).*/\1/p')
-    body=$(printf '%s\n' "$last" | awk 'f; NF && !f {f = 1}')   # everything after the verdict line
-  fi
+  local v body sha pr head out
+  [ -n "$last" ] || last=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // ""' "$tr" 2>/dev/null)
+  v=$(printf '%s\n' "$last" | grep -m1 . | sed -n 's/^[[:space:]*`]*verdict:[[:space:]]*\([a-z-]*\).*/\1/p')
+  body=$(printf '%s\n' "$last" | awk 'f; NF && !f {f = 1}')   # everything after the verdict line
   body=$(FW=$FORGE_WORK python3 -c 'import os, re, sys; fw = os.environ["FW"]; t = sys.stdin.read(); t = re.sub(re.escape(fw) + r"/\.claude/worktrees/[\w-]+/", "", t); sys.stdout.write(t.replace(fw + "/", ""))' <<<"$body")   # paths in a review are relative to the project root
   [[ $v == approve || $v == request-changes ]] || strike "Your final message must start with 'verdict: approve' or 'verdict: request-changes', then your comments."
   [ "$v" = approve ] || [ -n "${body//[[:space:]]/}" ] || strike "request-changes needs your comments after the verdict line."

@@ -1,5 +1,5 @@
 #!/bin/bash
-# task.sh PROJECT_DIR new TITLE --target PATH... [--risk A|B|C] [--body TEXT] [--review|--no-review] [--high-risk]  |  prompt N  |  list: the operator's tasks of a project, issues
+# task.sh PROJECT_DIR new TITLE --target PATH [--target PATH...] [--risk A|B|C] [--body TEXT] [--review|--no-review] [--high-risk]  |  prompt N  |  list: the operator's tasks of a project, issues
 # of its tasks repository (.claude/wf.json), as the operator account. A task must name at least one target, a file or a folder of the
 # project that exists (for a new file, its folder): the operator knows where the change goes, and the developer starts there instead
 # of searching the project. The risk class follows from the targets (the highest class among them, --risk overrides). `new` prints the
@@ -47,5 +47,5 @@ case $cmd in
     say "created task #$(jq -r .number <<<"$i") ($(IFS=,; echo "${names[*]}" | sed 's/,status:todo//; s/,/, /g'))"; prompt "$i";;
   prompt) n=${1:?task number}; prompt "$(api operator GET "/repos/$T/issues/$n")";;
   list) api operator GET "/repos/$T/issues?state=open&type=issues&limit=50" | jq -r '.[] | "#\(.number) [\([.labels[].name] | join(", "))] \(.title)"';;
-  *) say "usage: task.sh PROJECT_DIR new TITLE --target PATH... [--risk A|B|C] [--body TEXT] [--review|--no-review] [--high-risk] | prompt N | list"; exit 2;;
+  *) say "usage: task.sh PROJECT_DIR new TITLE --target PATH [--target PATH...] [--risk A|B|C] [--body TEXT] [--review|--no-review] [--high-risk] | prompt N | list"; exit 2;;
 esac

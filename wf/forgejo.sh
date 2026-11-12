@@ -132,9 +132,9 @@ case "$cmd" in
     podman ps -a --filter "name=forge-wf" --format '{{.Names}} {{.Status}}'
     curl -fsS "$BASE/api/healthz" 2>/dev/null || echo "forgejo: not reachable on $BASE"
     ;;
-  gc)   # what a cut-short run leaves: CI job containers that never ran, and hook state (strikes, heads, patches, relay markers) of old tasks
+  gc)   # what a cut-short run leaves: CI job containers that never ran, and hook state (strikes, heads, patches, notes) of old tasks
     podman ps -a --filter name=FORGEJO-ACTIONS --filter status=created -q | xargs -r podman rm -f >/dev/null
-    find "$STATE/hook" -maxdepth 1 -type f \( -name 'relay-*' -mmin +5 -o -mtime +30 \) -delete 2>/dev/null || true
+    find "$STATE/hook" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
     say "gc done"
     ;;
   api)

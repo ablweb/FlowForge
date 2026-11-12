@@ -6,18 +6,15 @@
 in=$(cat); type=$(jq -r '.agent_type // ""' <<<"$in")
 f=${CLAUDE_PROJECT_DIR:-.}/.claude/agents/$type.md
 [ -f "$f" ] || exit 0
-stage=$(jq -r --arg t "$type" '(.agents.roles // {"developer": "implement", "reviewer": "review"})[$t] // empty | if type == "object" then .stage else . end' "${CLAUDE_PROJECT_DIR:-.}/.claude/wf.json" 2>/dev/null)
+stage=$(jq -r --arg t "$type" '.agents.roles[$t] // empty | if type == "object" then .stage else . end' "${CLAUDE_PROJECT_DIR:-.}/.claude/wf.json" 2>/dev/null)
 tools=$(sed -n '1,/^---$/{s/^tools:[[:space:]]*//p}' "$f" | sed -n 1p)
-has() { case ",${tools// /}," in *,"$1",*) return 0;; esac; return 1; }
 case $stage in
   implement)
     role="You work in your own git worktree of the project and change its files. The pipeline does the rest: when you finish it commits your files, runs the project's quick check and CI, and sends you the log only if one fails; checklist items such as \`make ci\` is green are its to verify, not yours. The project's build and CI files are not part of your view. The task names its target files: start there."
-    if has mcp__wf__commit_message; then fin="When you are done, call the mcp__wf__commit_message tool with your one-line commit message and stop: your final text is not read."
-    else fin="Your final message is exactly one line, under 72 characters: the commit message. Nothing else is read."; fi;;
+    fin="Your final message is exactly one line, under 72 characters: the commit message. Nothing else is read.";;
   review)
     role="You review one pull request. The pipeline wrote its review packet at .claude/wf/review/t<N>.md (N is the task number of your prompt): the PR's diff as the forge has it, and the worktree that holds the branch's files (read them by path when you need the surrounding code)."
-    if has mcp__wf__verdict; then fin="When you have judged, call the mcp__wf__verdict tool and stop: your final text is not read."
-    else fin="Your final message is the verdict: \`verdict: approve\` alone, or \`verdict: request-changes\` and one \`- <file>: <change>\` line per change that must be made before the merge (at most 8, file names relative to the project root). Nothing else is read."; fi;;
+    fin="Your final message is the verdict: \`verdict: approve\` alone, or \`verdict: request-changes\` and one \`- <file>: <change>\` line per change that must be made before the merge (at most 8, file names relative to the project root). Nothing else is read.";;
   report)
     role="Nothing you do is committed or posted. Your final message goes to the operator as it is."
     fin="";;

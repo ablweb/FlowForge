@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 65 rows, about 7 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 66 rows, about 8 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -14,8 +14,9 @@ top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, P
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Every term, defined once |
 | [docs/COMPONENTS.md](docs/COMPONENTS.md) | What exists and what each part does (the stack, `wf/`, the template) |
 | [docs/RULES.md](docs/RULES.md) | The rules and what enforces each |
-| [docs/review.md](docs/review.md) | The benchmark runs: what the agents received and what they cost |
-| [docs/phase2.md](docs/phase2.md), [docs/findings.md](docs/findings.md) | Long records: design, checks, results, forge findings |
+| [docs/phase2.md](docs/phase2.md) | The design record: flow, checks, why it is built this way, limits, the baseline |
+| [docs/review.md](docs/review.md) | The benchmark runs and the live runs: what the agents cost, what the policies did |
+| [docs/findings.md](docs/findings.md) | What the forge does and does not enforce |
 | `docs/data/` | `benchmarks.xml` and the raw result tables |
 
 ## Run it
@@ -30,7 +31,7 @@ make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
 
-The stack stops on reboot: `wf/forgejo.sh up`. Mailpit also needs `docker.io/axllent/mailpit` pulled once. Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600,
+The stack stops on reboot: `wf/forgejo.sh up`. Mailpit also needs `docker.io/axllent/mailpit` pulled once. The hook posts its word (merged, needs a review, stopped) to the URL in `~/.local/state/wf/run/notify-url`: the local receiver after `make up`, or put a Discord webhook URL there. Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600,
 outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as USER] ...` use them.
 
 ## Using the workflow (operator)

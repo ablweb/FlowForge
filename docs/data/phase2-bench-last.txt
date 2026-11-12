@@ -1,8 +1,0 @@
-task   touches  in   out    cache_read  cache_write  cost_usd  wall_s  turns  dev_stops  rev_stops  forced  ci_runs  reviews   state
-1      1        14   1085   73374       17097        0.0768    28      1      1          0          0       1        -         merged
-2      1        22   2528   106288      25391        0.1160    46      3      1          1          0       1        APPROVED  merged
-3      1        24   3320   118357      26713        0.1283    54      3      1          1          0       1        APPROVED  merged
-4      1        28   3024   141145      27018        0.1285    51      3      1          1          0       1        APPROVED  merged
-5      1        0    0      0           0            0         12      0      0          0          0       1        -         merged
-6      1        36   4648   200647      30683        0.1603    66      3      1          1          0       1        APPROVED  merged
-total  6        124  14605  639811      126902       0.6099    257     13     6                                                

@@ -24,9 +24,10 @@ in=$(cat); field() { jq -r --arg k "$1" '.[$k] // ""' <<<"$in"; }
 type=$(field agent_type); cwd=$(field cwd); id=$(field agent_id); tr=$(field agent_transcript_path); last=$(field last_assistant_message)
 # tell MESSAGE: the pipeline's word to the operator. An agent hands back with SubagentHandback, which ends its run before this hook starts, so
 # nothing can be passed through the agent: the message goes to the user's screen and into the state folder (the note of the task), where the
-# operator asks for it (wf/status.sh PROJECT_DIR --wait N). The note says "running" while the hook works.
+# operator asks for it (wf/status.sh PROJECT_DIR --wait N), and it is posted to the notification URL when one is set (notify in lib.sh). The note says "running" while the hook works.
 tell() {
   [ -z "${note:-}" ] || printf '%s\n' "$1" >"$note"
+  notify "[$(wfcfg .app)] $1"
   jq -nc --arg m "[pipeline] $1" '{systemMessage: $m}'
   exit 0; }
 # The agent's role is mapped to a pipeline stage in .claude/wf.json (agents.roles): implement (ship the files it changed), review (post

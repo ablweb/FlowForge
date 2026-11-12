@@ -111,7 +111,7 @@ case "$cmd" in
     [ "$NOTIFY" != true ] || podman image exists "$MAILPIT_IMAGE" || { say "missing $MAILPIT_IMAGE: pull it once (a download)"; exit 1; }
     podman_service
     podman network exists "$NET" || podman network create "$NET" >/dev/null
-    [ "$NOTIFY" != true ] || { start_mailpit; start_receiver; }
+    [ "$NOTIFY" != true ] || { start_mailpit; start_receiver; [ -e "$STATE/notify-url" ] || echo "http://localhost:$RECEIVER_PORT/pipeline" >"$STATE/notify-url"; }   # the hook's notifications go to the local receiver until you put another URL there
     start_forgejo
     wait_for 90 curl -fsS "$BASE/api/healthz" || { say "forgejo did not become healthy"; exit 1; }
     ensure_admin

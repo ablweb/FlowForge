@@ -228,6 +228,20 @@ scenario_hook_requests() { # the task's review labels (the operator's policy) ma
     && pass H42 "both labels: after the reviewer's approval the PR still waits for the operator's review, whose approval then merges it" "#$n3" || fail H42 "both reviews" "rc=$rc $(hout) $(reviews "$n3") $out"
 }
 
+scenario_notify() { # the hook's word is posted to the notification URL of the state folder (the local receiver here)
+  local P=$W/projnt n0 n1 saved=
+  export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
+  checkout_of "$APP" "$P" || { fail H43 "project checkout of the scratch repo" "clone failed"; return; }
+  HOOK=$P/.claude/hooks/agent-done.sh
+  [ -e "$STATE/notify-url" ] && saved=$(cat "$STATE/notify-url") || echo "http://localhost:$(cfg get forgejo.receiver_port)/pipeline" >"$STATE/notify-url"
+  n0=$([ -f "$RCV_LOG" ] && grep -c '"/pipeline"' "$RCV_LOG" || echo 0)
+  hook developer "$P" "" "docs: nothing"; sleep 1
+  n1=$(grep -c '"/pipeline"' "$RCV_LOG")
+  [ "$n1" -gt "$n0" ] && tail -n 1 "$RCV_LOG" | jq -e '.path == "/pipeline" and (.body.content | contains("names no task")) and (.body.content | startswith("[" + "'"$OWNER/$APP"'" + "]"))' >/dev/null \
+    && pass H43 "the hook's word is posted to the URL in notify-url of the state folder (Discord-shaped, the project named)" "$(tail -n 1 "$RCV_LOG" | jq -r '.body.content' | cut -c1-80)" || fail H43 "notification" "before=$n0 after=$n1 $(hout)"
+  [ -z "$saved" ] || echo "$saved" >"$STATE/notify-url"
+}
+
 scenario_hookpar() {
   local P=$W/projpar p1 p2 n1 n2   # (not $W/proj: the hook scenario's checkout stays when both run in one go)
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
@@ -387,11 +401,11 @@ scenario_project() {
 
 case $GROUP in
   jail) scenario_jail;;
-  hook) setup_scratch && { scenario_hook; scenario_hook_requests; };;
+  hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; };;
   hookpar) setup_scratch && scenario_hookpar;;
   mount) scenario_mount;;
   project) scenario_project;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_hookpar; }; scenario_mount; scenario_project;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_hookpar; }; scenario_mount; scenario_project;;
   *) echo "usage: phase2-check.sh hook|hookpar|jail|mount|project|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch

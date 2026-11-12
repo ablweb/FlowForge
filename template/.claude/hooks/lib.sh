@@ -33,6 +33,13 @@ api() {
   cat "$BODY"
 }
 
+# notify MESSAGE: the hook's word, posted to the URL in $STATE/notify-url when that file exists (Discord-shaped: {"username", "content"}); the URL is a
+# secret, so it lives in the state folder. A forge or network failure never stops the pipeline.
+notify() {
+  local u; u=$(cat "$STATE/notify-url" 2>/dev/null) || return 0
+  curl -sS --max-time 3 -o /dev/null -H 'Content-Type: application/json' -d "$(jq -nc --arg c "${1:0:1900}" '{username: "wf", content: $c}')" "$u" >/dev/null 2>&1 || true
+}
+
 # Git over HTTP as USER; the token travels in the environment, not in argv.
 git_as() {
   local user=$1; shift

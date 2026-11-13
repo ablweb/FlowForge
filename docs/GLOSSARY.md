@@ -12,7 +12,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **mount / `mount.sh`** | Giving an existing project the workflow: the whole template is copied in, the pipeline scripts included (`.claude/hooks/`). |
 | **state folder** | `~/.local/state/wf/run` (`WF_STATE` moves it): the access tokens and the stack's and hook's runtime state, per user and outside every project. |
 | **template** | The files and settings that give an existing project the workflow. It is `template/` (the agents and the pipeline scripts under `.claude/`, the CI file, a `CLAUDE.md` skeleton); `mount.sh` adds the generated `settings.json`, `wf.json` and `CODEOWNERS`. |
-| **stack** | The local services the workflow runs on: Forgejo and its runner; with `notify: true` also Mailpit and the webhook receiver. |
+| **stack** | The local services the workflow runs on: Forgejo and its runner; with `notify: true` also Mailpit (mail catcher and SMTP server) and the webhook receiver. |
 | **T1 / T2** | The two benchmark tests of the agents. T1 = scripted launcher (first attempt, superseded): one session per agent, started by a script. T2 = native baseline (current): subagents. In both the operator is this session and is not measured. Data: `docs/data/benchmarks.xml`. |
 
 ## People and roles
@@ -51,7 +51,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **head / head SHA** | The newest commit of a PR's branch. A review is bound to the head it read. |
 | **review packet** | `.claude/wf/review/t<N>.md`, written by the hook when a PR waits for its review: the PR, its head, the forge's diff and the worktree that holds the branch's files. Agents read it; only the hook writes it. The head it was written for is kept in the state folder. |
 | **pipeline message** | What the hook has to say to the operator (the PR, CI, the next step). Shown on the user's screen and kept as the note of the task in the state folder, which the operator asks for with `wf/status.sh PROJECT_DIR --wait N`: the hook starts after the agent has handed back, so nothing can be passed through the agent. |
-| **notification** | The pipeline message posted to the URL in `notify-url` of the state folder, when that file exists (Discord-shaped payload: `username`, `content`). `forgejo.sh up` sets it to the local receiver when `notify` is true; put a Discord webhook URL there to be told where you are. A secret, so never in a project. |
+| **notification** | The pipeline message sent to the channels of the state folder, each only when set: a webhook (`notify-url`, Discord-shaped payload `username`, `content`) and an email (`notify-mail`: SMTP server, sender, recipients, login; subject is the message's first line). `wf/notify.sh` sets, shows, tests and turns off each; `forgejo.sh up` points them at the local receiver and Mailpit when `notify` is true and none is set. Secrets, so never in a project. |
 | **hand-back / final message** | A subagent ends its run with a `SubagentHandback` call; its message is the agent's final message (when the run ends with text instead, that text). The hook reads it from the transcript: for the developer one line, the commit subject and PR title; for the reviewer its verdict. |
 | **review request** | The forge asks a person or bot for a review, created from `CODEOWNERS`. The PR cannot merge until it is answered. |
 | **verdict** | what the reviewer hands in: `approve` alone, or `request-changes` with one `file` and `change` per required change, at most 8 (posted as `- <file>: <change>` lines), as its final message. Nothing else exists. |
@@ -121,7 +121,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (66 rows, about 8 minutes). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (68 rows, about 8 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |

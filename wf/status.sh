@@ -30,6 +30,7 @@ podman ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep '^forge-wf-' | se
 app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r .tasks "$proj/.claude/wf.json")
 echo; echo "== project $app   roles: $(jq -r '.agents.roles // {} | to_entries | map(.key + "=" + (.value | if type == "object" then .stage else . end)) | join(" ")' "$proj/.claude/wf.json")"
 echo "   policy: follow=$(jq -r '.policy.follow // "always"' "$proj/.claude/wf.json") review=$(jq -r '.policy.review // "exception"' "$proj/.claude/wf.json")"
+"$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/notify.sh" show | sed 's/^/   notify  /'
 echo "-- tasks of $tasks (open)"
 api operator GET "/repos/$tasks/issues?state=open&type=issues&limit=50" 2>/dev/null |
   jq -r '.[] | "  #\(.number) [\([.labels[].name] | join(", "))] \(.title)"' | sort -V

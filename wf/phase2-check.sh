@@ -228,18 +228,27 @@ scenario_hook_requests() { # the task's review labels (the operator's policy) ma
     && pass H42 "both labels: after the reviewer's approval the PR still waits for the operator's review, whose approval then merges it" "#$n3" || fail H42 "both reviews" "rc=$rc $(hout) $(reviews "$n3") $out"
 }
 
-scenario_notify() { # the hook's word is posted to the notification URL of the state folder (the local receiver here)
-  local P=$W/projnt n0 n1 saved=
+scenario_notify() { # the hook's word goes to the channels of the state folder: a webhook (the local receiver here) and an email (the local Mailpit here); notify.sh sets them
+  local P=$W/projnt n0 n1 bak=$STATE/.notify-bak nt=$WF_ROOT/wf/notify.sh ns=$W/nstate out leak=0
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
   checkout_of "$APP" "$P" || { fail H43 "project checkout of the scratch repo" "clone failed"; return; }
   HOOK=$P/.claude/hooks/agent-done.sh
-  [ -e "$STATE/notify-url" ] && saved=$(cat "$STATE/notify-url") || echo "http://localhost:$(cfg get forgejo.receiver_port)/pipeline" >"$STATE/notify-url"
+  rm -rf "$bak"; mkdir -p "$bak"; cp -p "$STATE"/notify-url "$STATE"/notify-mail "$bak"/ 2>/dev/null   # the user's own channels come back at the end
+  "$nt" discord "http://localhost:$(cfg get forgejo.receiver_port)/pipeline" 2>/dev/null; "$nt" email "operator@$EMAIL_DOMAIN" 2>/dev/null
   n0=$([ -f "$RCV_LOG" ] && grep -c '"/pipeline"' "$RCV_LOG" || echo 0)
   hook developer "$P" "" "docs: nothing"; sleep 1
   n1=$(grep -c '"/pipeline"' "$RCV_LOG")
   [ "$n1" -gt "$n0" ] && tail -n 1 "$RCV_LOG" | jq -e '.path == "/pipeline" and (.body.content | contains("names no task")) and (.body.content | startswith("[" + "'"$OWNER/$APP"'" + "]"))' >/dev/null \
-    && pass H43 "the hook's word is posted to the URL in notify-url of the state folder (Discord-shaped, the project named)" "$(tail -n 1 "$RCV_LOG" | jq -r '.body.content' | cut -c1-80)" || fail H43 "notification" "before=$n0 after=$n1 $(hout)"
-  [ -z "$saved" ] || echo "$saved" >"$STATE/notify-url"
+    && pass H43 "the hook's word is posted to the webhook URL in notify-url of the state folder (Discord-shaped, the project named)" "$(tail -n 1 "$RCV_LOG" | jq -r '.body.content' | cut -c1-80)" || fail H43 "notification" "before=$n0 after=$n1 $(hout)"
+  curl -fsS "$MAILPIT/api/v1/messages?limit=20" | jq -e --arg a "operator@$EMAIL_DOMAIN" --arg p "[$OWNER/$APP] pipeline not started" 'any(.messages[]; (.To[0].Address == $a) and (.Subject | startswith($p)))' >/dev/null \
+    && pass H44 "the same word is mailed to the address in notify-mail (SMTP through curl; the subject is the first line)" "to operator@$EMAIL_DOMAIN via the local Mailpit" || fail H44 "notification by email" "no such mail in Mailpit"
+  rm -rf "$ns"; mkdir -p "$ns"   # notify.sh on a scratch state folder: set, show without the secrets, test (a dead webhook fails, the email is sent), off
+  out=$(export WF_STATE=$ns; "$nt" discord "http://127.0.0.1:9/hook/SECRETTOKEN" 2>&1; "$nt" email "a@b.c,d@e.f" 2>&1; "$nt" show 2>&1; "$nt" test 2>&1; stat -c 'mode %a' "$ns/notify-url"; "$nt" off all 2>&1; "$nt" show 2>&1)
+  grep -q SECRETTOKEN <<<"$out" && leak=1
+  [ "$leak" = 0 ] && grep -q 'mode 600' <<<"$out" && grep -q 'discord: http://127.0.0.1:9/\.\.\.' <<<"$out" && grep -q 'email: to a@b.c,d@e.f via smtp://localhost' <<<"$out" \
+    && grep -q 'discord: failed' <<<"$out" && grep -q 'email: sent' <<<"$out" && [ "$(grep -c 'not set' <<<"$out")" = 2 ] \
+    && pass H45 "notify.sh: sets both channels (mode 600), shows them without the secrets, tests each (a dead webhook is reported), turns them off" "$(oneline <<<"$out" | cut -c1-90)" || fail H45 "notify.sh" "leak=$leak $(oneline <<<"$out")"
+  rm -f "$STATE/notify-url" "$STATE/notify-mail"; cp -p "$bak"/notify-* "$STATE"/ 2>/dev/null; rm -rf "$bak"
 }
 
 scenario_hookpar() {

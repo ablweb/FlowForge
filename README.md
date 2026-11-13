@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 66 rows, about 8 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 68 rows, about 8 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -23,7 +23,7 @@ top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, P
 
 ```
 make image                 # build localhost/wf-tools:dev (job image)
-make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 and the webhook stub :3101
+make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 (SMTP :1025) and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (8 s)
 make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 11 minutes)
@@ -31,7 +31,7 @@ make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
 
-The stack stops on reboot: `wf/forgejo.sh up`. Mailpit also needs `docker.io/axllent/mailpit` pulled once. The hook posts its word (merged, needs a review, stopped) to the URL in `~/.local/state/wf/run/notify-url`: the local receiver after `make up`, or put a Discord webhook URL there. Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600,
+The stack stops on reboot: `wf/forgejo.sh up`. Mailpit also needs `docker.io/axllent/mailpit` pulled once. The hook sends its word (merged, needs a review, stopped) to the channels of `~/.local/state/wf/run`: after `make up` the local receiver and Mailpit; `wf/notify.sh discord URL` and `wf/notify.sh email TO [--smtp URL --user USER]` set a real Discord webhook and a real mailbox (`show`, `test` and `off` too). Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600,
 outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as USER] ...` use them.
 
 ## Using the workflow (operator)

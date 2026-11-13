@@ -10,6 +10,7 @@ RUNNER_IMAGE=${RUNNER_IMAGE:-$(cfg get forgejo.runner_image)}
 JOB_IMAGE=${JOB_IMAGE:-$(cfg get forgejo.job_image)}
 MAILPIT_IMAGE=${MAILPIT_IMAGE:-$(cfg get forgejo.mailpit_image)}
 MAILPIT_UI=$(cfg get forgejo.mailpit_ui_port)
+MAILPIT_SMTP=$(cfg get forgejo.mailpit_smtp_port)
 NOTIFY=$(cfg get notify)   # true: Mailpit, the webhook receiver and the instance mailer run (changing it: down, then up)
 RECEIVER_PORT=$(cfg get forgejo.receiver_port)
 CAPACITY=$(cfg get forgejo.runner_capacity)
@@ -31,7 +32,7 @@ start_ctr() { # NAME run-args...: start the container if it exists, else create 
 }
 
 start_mailpit() {
-  start_ctr "$MAIL" --network "$NET" --network-alias mailpit -p "127.0.0.1:$MAILPIT_UI:8025" "$MAILPIT_IMAGE"
+  start_ctr "$MAIL" --network "$NET" --network-alias mailpit -p "127.0.0.1:$MAILPIT_UI:8025" -p "127.0.0.1:$MAILPIT_SMTP:1025" "$MAILPIT_IMAGE"
 }
 
 start_receiver() {
@@ -111,12 +112,13 @@ case "$cmd" in
     [ "$NOTIFY" != true ] || podman image exists "$MAILPIT_IMAGE" || { say "missing $MAILPIT_IMAGE: pull it once (a download)"; exit 1; }
     podman_service
     podman network exists "$NET" || podman network create "$NET" >/dev/null
-    [ "$NOTIFY" != true ] || { start_mailpit; start_receiver; [ -e "$STATE/notify-url" ] || echo "http://localhost:$RECEIVER_PORT/pipeline" >"$STATE/notify-url"; }   # the hook's notifications go to the local receiver until you put another URL there
+    [ "$NOTIFY" != true ] || { start_mailpit; start_receiver; [ -e "$STATE/notify-url" ] || echo "http://localhost:$RECEIVER_PORT/pipeline" >"$STATE/notify-url"
+      [ -e "$STATE/notify-mail" ] || jq -nc --arg s "smtp://localhost:$MAILPIT_SMTP" --arg f "wf@$EMAIL_DOMAIN" --arg t "operator@$EMAIL_DOMAIN" '{smtp: $s, from: $f, to: $t}' >"$STATE/notify-mail"; }   # the hook's notifications go to the local receiver and Mailpit until wf/notify.sh sets others
     start_forgejo
     wait_for 90 curl -fsS "$BASE/api/healthz" || { say "forgejo did not become healthy"; exit 1; }
     ensure_admin
     runner_up
-    say "forgejo: $BASE$([ "$NOTIFY" != true ] || echo "   mailpit: http://localhost:$MAILPIT_UI   receiver log: $STATE/receiver/receiver.jsonl")"
+    say "forgejo: $BASE$([ "$NOTIFY" != true ] || echo "   mailpit: http://localhost:$MAILPIT_UI (smtp :$MAILPIT_SMTP)   receiver log: $STATE/receiver/receiver.jsonl")"
     ;;
   down)
     podman rm -f "$RUN" "$SRV" "$MAIL" "$RCV" >/dev/null 2>&1 || true

@@ -25,7 +25,7 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 ## Where things are
 
 - `wf/` stack and operator tools (`forgejo.sh up|status|down`, `bootstrap.sh`, `mount.sh`, `setup.sh`, `apply.sh`, `upgrade.sh`, `task.sh`, `approve.sh`, `waive.sh`, `status.sh`,
-  `land.sh`); `template/` is what a project gets; `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds result tables.
+  `land.sh`, `notify.sh`); `template/` is what a project gets; `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds result tables.
 - Secrets: `~/.local/state/wf/run` (tokens, hook state). Never print them.
 - `../agentForge.old` is the paused earlier runtime: not part of this project.
 

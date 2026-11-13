@@ -33,12 +33,28 @@ api() {
   cat "$BODY"
 }
 
-# notify MESSAGE: the hook's word, posted to the URL in $STATE/notify-url when that file exists (Discord-shaped: {"username", "content"}); the URL is a
-# secret, so it lives in the state folder. A forge or network failure never stops the pipeline.
-notify() {
+# The notification channels of the state folder (set with wf/notify.sh; both hold secrets, so never in a project). Each sends nothing when its
+# file is absent and returns curl's status when the send failed.
+# notify_webhook MESSAGE: POST to the URL in notify-url (Discord-shaped: {"username", "content"}).
+notify_webhook() {
   local u; u=$(cat "$STATE/notify-url" 2>/dev/null) || return 0
-  curl -sS --max-time 3 -o /dev/null -H 'Content-Type: application/json' -d "$(jq -nc --arg c "${1:0:1900}" '{username: "wf", content: $c}')" "$u" >/dev/null 2>&1 || true
+  curl -fsS --max-time 3 -o /dev/null -H 'Content-Type: application/json' -d "$(jq -nc --arg c "${1:0:1900}" '{username: "wf", content: $c}')" "$u"
 }
+# notify_mail MESSAGE: an email through curl's SMTP client; notify-mail is JSON: smtp (URL), from, to (comma list), and user, pass when the server wants a login.
+# The first line of the message is the subject; subject and body are encoded, so any text travels.
+notify_mail() {
+  local f=$STATE/notify-mail smtp from to rcpt r subj=${1%%$'\n'*} args=(); [ -f "$f" ] || return 0
+  mailcfg() { jq -r --arg k "$1" '.[$k] // empty' "$f"; }
+  smtp=$(mailcfg smtp); from=$(mailcfg from); to=$(mailcfg to)
+  IFS=, read -ra rcpt <<<"$to"; for r in "${rcpt[@]}"; do args+=(--mail-rcpt "${r// /}"); done
+  [ -z "$(mailcfg user)" ] || args+=(--ssl-reqd -K <(jq -r '"user = " + ((.user + ":" + .pass) | @json)' "$f"))   # a login never travels in clear
+  { printf 'From: wf <%s>\nTo: %s\nSubject: =?UTF-8?B?%s?=\nDate: %s\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\n' \
+      "$from" "$to" "$(printf '%s' "${subj:0:120}" | base64 -w0)" "$(date -R)"
+    printf '%s\n' "${1:0:1900}" | base64 -w76; } |
+    curl -sS --max-time 8 --crlf --url "$smtp" --mail-from "$from" "${args[@]}" -T - -o /dev/null
+}
+# notify MESSAGE: the hook's word to every channel that is set. A forge or network failure never stops the pipeline.
+notify() { notify_webhook "$1" >/dev/null 2>&1 || true; notify_mail "$1" >/dev/null 2>&1 || true; }
 
 # Git over HTTP as USER; the token travels in the environment, not in argv.
 git_as() {

@@ -1,5 +1,5 @@
 title: Show the most frequent words with --top N
-labels: risk:B, status:todo
+labels: risk:B, review:agent, status:todo
 ---
 Target: src/wordtools/, tests/
 

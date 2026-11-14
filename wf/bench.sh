@@ -23,13 +23,13 @@ pipeline's message: if it says the PR needs a review, do not start a reviewer: w
 \`$WF_ROOT/wf/waive.sh $CO N\` (N the PR number) and wait for it to report. Do not read or edit files yourself,
 and do not do the pipeline's work. Finish with one line per task: the number, the PR and the outcome.
 EOF
-else cat <<'EOF'
+else cat <<EOF
 You are the operator of this project. Hand the tasks below to the agents, one task at a time, in this order. For each task:
-start the developer subagent (subagent_type developer) with exactly the prompt given and wait for it. Its finish shows the
-pipeline's message: if it says the PR needs a review, start the reviewer (subagent_type reviewer) with exactly 'Review task #N.'
-(N the task number) and wait for it. If the reviewer requests changes, send its comments to the same developer with SendMessage,
-then start a new reviewer the same way; at most 2 such rounds. Do not read or edit files yourself, and do not do the pipeline's
-work. Finish with one line per task: the number, the PR and the outcome.
+start the developer subagent (subagent_type developer) with exactly the prompt given and wait for it. Then ask the pipeline for its
+word: run \`$WF_ROOT/wf/status.sh $CO --wait N\` (N the task number) and do what it says. The pipeline starts the reviewer itself.
+If its word carries the reviewer's comments, send them to the same developer with SendMessage, wait for it and ask for the word again;
+at most 2 such rounds. Do not read or edit files yourself, and do not do the pipeline's work. Finish with one line per task:
+the number, the PR and the outcome.
 EOF
 fi
 for n in $AGENT_TASKS; do
@@ -73,6 +73,10 @@ case $cmd in
         role=$(jq -r .agentType "${f%.jsonl}.meta.json" 2>/dev/null)
         task=$(jq -rs 'map(select(.type == "user"))[0].message.content | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | join(" ")) end' "$f" | grep -oiEm1 'task #[0-9]+' | tr -dc 0-9)
         usage "$f" | jq -c --arg r "$role" --arg t "$task" '. + {role: $r, task: ($t | tonumber? // null)}'
+      done
+      for f in "$STATE"/hook/review-"${APP//\//_}"-t*.usage; do   # the independent reviewer: headless sessions, their usage is kept by review-run.sh (a headless session is top-level: 1-hour cache writes)
+        [ -e "$f" ] || continue; t=${f##*-t}; t=${t%.usage}
+        jq -c --argjson p "$PR" --argjson t "$t" --argjson s "$start" 'select(.ts >= $s) | . + {role: "reviewer", task: $t, cost: ((.input * $p.input + .output * $p.output + .cache_read * $p["cache-read"] + .cw5 * $p["cache-write-5m"] + .cw1h * $p["cache-write-1h"]) / 1000000)}' "$f"
       done; } >"$P/usage.jsonl"
     jq -rs '[.[].models[]] | unique | map(select(. != "claude-sonnet-5-5")) | if length > 0 then "WARNING: priced as Sonnet, but other models ran: \(join(", "))" else empty end' "$P/usage.jsonl" >&2
     { echo "task|risk|pr|state|ci_runs|reviews|dev_requests|dev_cost|rev_requests|rev_cost"

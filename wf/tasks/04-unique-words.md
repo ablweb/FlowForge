@@ -1,5 +1,5 @@
 title: Report the number of unique words in the CLI report
-labels: risk:B, status:todo
+labels: risk:B, review:agent, status:todo
 ---
 Target: src/wordtools/cli.py, src/wordtools/text.py, tests/
 

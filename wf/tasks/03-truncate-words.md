@@ -1,5 +1,5 @@
 title: Let truncate() cut at a word boundary
-labels: risk:B, status:todo
+labels: risk:B, review:agent, status:todo
 ---
 Target: src/wordtools/text.py, tests/test_text.py
 

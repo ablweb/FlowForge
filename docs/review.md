@@ -45,6 +45,7 @@ final answers are 20 % to 30 % of the output. Read-only requests are at most 13 
 | 9 | the developer's final answer is one line, the verdict form is strict | all merged, one change round | **$0.336**, 58 |
 | 10 | roles and stages, the environment text per stage | all merged, one change round | $0.501, 64 |
 | 11 | the operator accepts every PR itself, no reviewer | all merged, no change round; the developers alone | $0.244, 26 |
+| 12 | the pipeline starts the reviewer itself (independent reviewer), default policy | all merged, no change round; the operator used only the Agent tool (5 times) and `status.sh --wait` (5 times) | **$0.315**, 35 |
 
 T2 baseline: $0.340, 47 requests. What the runs show:
 
@@ -55,6 +56,9 @@ T2 baseline: $0.340, 47 requests. What the runs show:
 - **The environment context and the task targets removed wasted exploration** (run 7) but did not move the cost much, because the cost is output.
 - **Without a reviewer (run 11)** the developers cost the same as in T2 and a class B PR merges 20 to 50 s sooner, but nobody checked the code or the docs
   (`docs/usage.md` stayed stale). Which one a project wants is a policy, not a measurement; it became the operator policy (`policy` in `.claude/wf.json`).
+- **The independent reviewer (run 12)** cost $0.095 for four reviews (16 requests); the developers $0.221 (19 requests). A headless reviewer is a top-level session, so its cache writes
+  are at the 1-hour price: 17k tokens, $0.068 of its $0.095 (about $0.026 more than at the 5-minute price of a subagent). The whole run took 15 minutes, one operator
+  call per agent and one `status.sh --wait` per task. One run, and the spread between runs is large: the figure shows the design works, not that it is cheaper.
 - **A reviewer asks for a docs line the task's targets did not name** (runs 7, 9, 10, and again in a live run). It is a property of the benchmark tasks, whose
   targets exclude `docs/`, not of the workflow.
 

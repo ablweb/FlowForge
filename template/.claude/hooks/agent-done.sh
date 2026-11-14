@@ -150,7 +150,8 @@ Fix the files and finish again.";;
   ci="CI green"; [ "$s" = success ] || ci="CI still running (if it turns red: .claude/hooks/forge dev ci-log $pr, and give the log to the same developer)"
   if [ -n "$review" ]; then
     pack "$pr" || tell "PR #$pr (task $n): $ci, but the review packet could not be written"
-    if "$HERE/review-run.sh" start "$n"; then   # the independent reviewer (review-run.sh) runs on its own and gives the word when it is done: the note stays "running"
+    model=$(jq -rs '[.[] | select(.type == "assistant") | .message.model // empty] | last // empty' "$tr" 2>/dev/null)   # the reviewer runs on the model the developer ran on
+    if WF_REVIEW_MODEL=$model "$HERE/review-run.sh" start "$n"; then   # the independent reviewer (review-run.sh) runs on its own and gives the word when it is done: the note stays "running"
       detached=1; printf 'running: the pipeline started the reviewer of task %s at %s (PR #%s, %s)\n' "$n" "$(date +%H:%M:%S)" "$pr" "$ci" >"$note"
       jq -nc --arg m "[pipeline] PR #$pr (task $n): $ci; the pipeline started the reviewer. Its word: wf/status.sh $FORGE_WORK --wait $n" '{systemMessage: $m}'; exit 0
     fi

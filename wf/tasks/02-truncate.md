@@ -1,5 +1,5 @@
 title: Add truncate() to wordtools.text
-labels: risk:B, status:todo
+labels: risk:B, review:agent, status:todo
 ---
 Target: src/wordtools/text.py, tests/test_text.py
 

@@ -4,7 +4,7 @@
 # at once). `run` starts a headless Claude Code session with the review role's agent file, the same tools and the same environment
 # text (agent-start.sh) a subagent gets, lets it read the review packet, and feeds its final message to the pipeline hook as the
 # reviewer's SubagentStop: the verdict, the head check, the review, the merge wait and the word to the operator are the review stage
-# of agent-done.sh, unchanged. Nothing but the project's own settings governs it (--setting-sources project, no MCP server, dontAsk).
+# of agent-done.sh, unchanged. It runs on the model the developer ran on (WF_REVIEW_MODEL, from the developer's transcript). Nothing but the project's own settings governs it (--setting-sources project, no MCP server, dontAsk).
 #   start N   exit 1 when this project asks the operator to start the reviewer (agents.roles.<role>.start: operator) or there is no claude binary
 #   run N     the background part
 set -uo pipefail
@@ -29,8 +29,10 @@ fail() { word "the pipeline's reviewer of task $n could not review: $1. Start th
 
 tools=$(sed -n '1,/^---$/{s/^tools:[[:space:]]*//p}' ".claude/agents/$role.md" | sed -n 1p | tr -d ' ')
 ctx=$(jq -nc --arg t "$role" '{agent_type: $t}' | "$HERE/agent-start.sh" | jq -r '.hookSpecificOutput.additionalContext // empty')
-out=$(timeout 240 "$claude" -p "Review task #$n." --agent "$role" --tools "$tools" --permission-mode dontAsk --setting-sources project --strict-mcp-config \
+out=$(timeout 240 "$claude" -p "Review task #$n." --agent "$role" ${WF_REVIEW_MODEL:+--model "$WF_REVIEW_MODEL"} --tools "$tools" --permission-mode dontAsk --setting-sources project --strict-mcp-config \
   --append-system-prompt "$ctx" --output-format json --no-session-persistence </dev/null 2>"$ST/review-$key.err") || fail "its session ended with an error ($(tail -n 1 "$ST/review-$key.err" | cut -c1-120))"
+jq -c '{ts: now | floor, models: (.modelUsage // {} | keys), requests: .num_turns, input: .usage.input_tokens, output: .usage.output_tokens, cache_read: .usage.cache_read_input_tokens,
+  cw5: (.usage.cache_creation.ephemeral_5m_input_tokens // 0), cw1h: (.usage.cache_creation.ephemeral_1h_input_tokens // 0)}' <<<"$out" >>"$ST/review-$key.usage" 2>/dev/null   # what it cost, for the benchmark (bench.sh collect)
 result=$(jq -r 'if .is_error then empty else .result // empty end' <<<"$out" 2>/dev/null)
 [ -n "$result" ] || fail "its session gave no answer"
 # a session's final text may carry its reasoning before the verdict (a subagent hands in only the verdict): from the last verdict line on

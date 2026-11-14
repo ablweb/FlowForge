@@ -47,7 +47,8 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 |---|---|---|
 | 19 | Two verdicts: `approve` (alone) or `request-changes` (one `- <file>: <change>` line per change, at most 8). No comment-only review. The verdict is line 1 of the final message; files are named relative to the project root. | environment context, hook, forge tool verbs |
 | 20 | The reviewer reads the review packet `.claude/wf/review/t<N>.md`. Its review is bound to the head the packet was written for; a moved head is refused. An approval first updates a PR that fell behind `main`, since a new head would dismiss it, then waits up to 30 s for the merge. | hook, forge tool |
-| 21 | After request-changes the operator passes the comments (they are in the hook's message) to the same developer and starts a new reviewer. | hook message, forge (blocks the merge until an approval) |
+| 21 | After request-changes the operator passes the comments (they are in the hook's word) to the same developer; the next review starts by itself when the developer finishes (rule 30). | hook message, forge (blocks the merge until an approval) |
+| 30 | When a PR needs the reviewer agent the hook starts it itself, as the independent reviewer (`review-run.sh`): a headless session with the review role's agent file and tools, the environment text of `agent-start.sh`, `dontAsk`, only the project's settings, 240 s; its final message goes through the review stage (rules 19, 20) and the word through the note (rule 16). A role with `start: operator` leaves it to the operator's Agent call; with no `claude` binary, or when its session fails, the word tells the operator to start it. | hook, `review-run.sh`, `cfg.py check` |
 
 ## Merge (decided by the forge)
 
@@ -64,7 +65,7 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 | 25 | Access tokens live only in the state folder (mode 700), outside every project: never in git, a command line or output, hidden in the jail. The pipeline pushes from a clean temporary repository. | `lib.sh`, `jail.sh`, forge tool |
 | 26 | A project holds the whole template and its own rules (`.claude/wf.json`), and no machine path. Rules change only through `apply.sh` (the operator runs it, the user approves; class C is never an agent class), the template files only through `upgrade.sh`; `mount.sh` never overwrites. | `mount.sh`, `cfg.py check`, `apply.sh`, `upgrade.sh` |
 | 27 | The project's own commands run its checks: `ci.full` in CI, `ci.fast` in the hook, `ci.format` before the commit. Nothing requires `make` or Python; style is the formatter's job. | `mount.sh`, CI file, hook |
-| 28 | In scope: the CI/CD pipeline on Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, generated Structurizr DSL, packages, a GitHub host, containers for agents, automatic start of the reviewer. Keep it lean: no new mechanism without a measured need; docs use only terms of the glossary. | user decision |
+| 28 | In scope: the CI/CD pipeline on Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, generated Structurizr DSL, packages, a GitHub host, containers for agents. Keep it lean: no new mechanism without a measured need; docs use only terms of the glossary. | user decision |
 
 ## Measurement
 

@@ -26,7 +26,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **stage** | What the pipeline does with the output of an agent: `implement` (ships the files it changed: commit, check, PR, CI), `review` (posts its verdict on the PR), `report` (ships nothing; its final message is for the operator). The map from role to stage is `agents.roles`; a role may narrow its zone with `classes`. |
 | **developer** | Subagent that implements one task on a branch. Defined in `template/.claude/agents/developer.md`. |
 | **tester** | Optional role, stage `implement`, zone class A: writes the missing tests for the code of one task. Does not overrule the developer. Rarely used. Defined in `tester.md`. |
-| **reviewer** | Subagent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. |
+| **reviewer** | The agent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. The pipeline starts it as the independent reviewer; a project can ask the operator to start it as a subagent (`start: operator`). |
+| **independent reviewer** | A reviewer that belongs to the pipeline, not to the operator's session: `review-run.sh` runs a headless Claude Code session (`claude -p`, no operator involved) with the review role's agent file, its tools, the environment text of `agent-start.sh`, `dontAsk` and the project's settings only (240 s limit), and feeds its final message to the review stage of the pipeline hook. Started by the hook when a PR needs the reviewer agent (`review:agent`). |
 | **main session** | The Claude Code session the operator talks to. It hands tasks to subagents. |
 | **operator policy** | Two instructions to the operator, set per project in `policy` of `.claude/wf.json` (the operator skill carries their text). `follow`: which class B tasks the reviewer agent reviews: `never`, `non-trivial` (the tasks the operator marks), `strict` (all but the tasks it marks trivial), `always` (default). `review`: which class B tasks the operator reviews itself: `none`, `exception` (default: it takes over when agents hit trouble), `risk` (the tasks it marks high risk), `both`. The operator decides at task creation, so no review is asked for that it will not give. |
 | **operator skill** | `.claude/skills/wf-operator/SKILL.md`: the operator's instructions (prompt formats, routing, what to do after a hand-back, the tools). It travels with the project; agents do not load skills. |
@@ -120,8 +121,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (68 rows, about 8 minutes). |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (71 rows, about 11 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
@@ -131,7 +132,6 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
-| **automatic review start** | The pipeline starting the reviewer by itself when a PR needs one (`review:agent`); today the operator does it on the pipeline's word. Not started. Open options: a hook cannot start an agent natively and, since agents end with `SubagentHandback`, cannot pass a message through the agent either; candidates are untested (the developer gets the `Agent` tool for the reviewer only and starts it itself; a background hook that wakes the operator's session). |
 | **UI** | A user interface over the workflow. Not started. |
 | **Structurizr DSL** | Text format for architecture (C4) models. `docs/architecture.dsl` is hand-written; automating it in the pipeline is not started. |
 | **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |

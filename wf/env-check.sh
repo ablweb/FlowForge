@@ -9,7 +9,7 @@ set -uo pipefail
 set +e
 
 MODE=${1:-full}
-export WF_MOUNT_FILTER='.risk.B.approver = "bot-review"'   # the scratch project holds class B for bot-review by CODEOWNERS (rows S10 to S13, the hook rows); the default has no standing approver
+export WF_MOUNT_FILTER='.risk.B.approver = "bot-review" | .agents.roles.reviewer = {stage: "review", start: "operator"}'   # the scratch project holds class B for bot-review by CODEOWNERS (rows S10 to S13, the hook rows); the default has no standing approver
 APP=envcheck-app TASKS=envcheck-tasks GH=envcheck-gh OWNER=operator
 W=$(mktemp -d)
 RCV_LOG=$STATE/receiver/receiver.jsonl

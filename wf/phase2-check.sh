@@ -251,6 +251,34 @@ scenario_notify() { # the hook's word goes to the channels of the state folder: 
   rm -f "$STATE/notify-url" "$STATE/notify-mail"; cp -p "$bak"/notify-* "$STATE"/ 2>/dev/null; rm -rf "$bak"
 }
 
+scenario_autoreview() { # the pipeline starts the reviewer itself (review-run.sh, an independent headless session; a stub stands in for claude here)
+  local P=$W/projar stub=$W/claude-stub k wt rc n1 n2 note=; export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
+  checkout_of "$APP" "$P" || { fail H46 "project checkout of the scratch repo" "clone failed"; return; }
+  HOOK=$P/.claude/hooks/agent-done.sh
+  jq '.agents.roles.reviewer = "review"' "$P/.claude/wf.json" >"$P/.wf.tmp" && mv "$P/.wf.tmp" "$P/.claude/wf.json"   # the default: the pipeline starts the reviewer (the scratch project asks the operator to)
+  { echo '#!/bin/bash'; echo "printf '%s\\n' \"\$@\" >\"$W/claude-args\""; echo '[ -z "${STUB_REAL:-}" ] || exec "$STUB_REAL" "$@"'   # STUB_REAL=PATH: the real claude behind the stub (a live run of this group, the verdicts then are the model's)
+    echo '[ "$STUB_RESULT" = fail ] && exit 1'
+    echo "jq -nc --arg r \"\$STUB_RESULT\" '{type: \"result\", is_error: false, result: \$r}'"; } >"$stub"; chmod +x "$stub"
+  export WF_CLAUDE=$stub
+  mktask() { local num=$1 ids; while [ "$(api operator GET "$(R $TASKS)/issues?state=all&type=issues&limit=1" | jq '.[0].number // 0')" -lt $((num - 1)) ]; do api operator POST "$(R $TASKS)/issues" '{"title":"pad"}' >/dev/null; done
+    ids=$(api operator GET "$(R $TASKS)/labels?limit=50" | jq -c '[.[] | select(.name == "review:agent") | .id]'); jq -nc --argjson l "$ids" '{title: "probe", labels: $l}' | api operator POST "$(R $TASKS)/issues" - | jq -r .number; }
+  waitnote() { local i; for i in $(seq 40); do [ "$(cut -c1-7 "$STATE/hook/note-${OWNER}_${APP}-t$1" 2>/dev/null)" != running ] && [ -s "$STATE/hook/note-${OWNER}_${APP}-t$1" ] && [ "$(stat -c %Y "$STATE/hook/note-${OWNER}_${APP}-t$1")" -ge "$2" ] && return 0; sleep 3; done; return 1; }
+  k=$(mktask 91); wt=$(mkwt ar1); edit A h46 "$wt"; export STUB_RESULT="verdict: approve"; t0=$(date +%s)
+  hook developer "$wt" "$k" "docs: probe h46"; rc=$?; n1=$(prn "docs: probe h46"); waitnote 91 "$t0"; wait_merged "$n1" 90
+  [ $rc = 0 ] && grep -q 'started the reviewer' "$W/hout" && [ "$(pr_field "$n1" .merged)" = true ] && grep -q 'Merged' "$STATE/hook/note-${OWNER}_${APP}-t91" \
+    && [ "$(sed -n '1,4p' "$W/claude-args" | tr '\n' ' ')" = "-p Review task #91. --agent reviewer " ] && grep -qx -- '--tools' "$W/claude-args" && grep -qx 'Read,Glob,Grep' "$W/claude-args" && grep -qx dontAsk "$W/claude-args" && grep -qx project "$W/claude-args" && grep -qx -- '--strict-mcp-config' "$W/claude-args" \
+    && pass H46 "review:agent: the hook starts the reviewer as an independent session (the role's tools, dontAsk, project settings only), its verdict goes through the review stage and the PR merges" "#$n1: $(head -c 70 "$STATE/hook/note-${OWNER}_${APP}-t91")" || fail H46 "independent reviewer" "rc=$rc $(hout) merged=$(pr_field "${n1:-0}" .merged) note=$(cat "$STATE/hook/note-${OWNER}_${APP}-t91" 2>/dev/null) args=$(tr '\n' ' ' <"$W/claude-args")"
+  k=$(mktask 92); wt=$(mkwt ar2); edit A h47 "$wt"; export STUB_RESULT=$'verdict: request-changes\n- docs/usage.md: say more'; t0=$(date +%s)
+  hook developer "$wt" "$k" "docs: probe h47"; rc=$?; n2=$(prn "docs: probe h47"); waitnote 92 "$t0"; note=$(cat "$STATE/hook/note-${OWNER}_${APP}-t92" 2>/dev/null)
+  [ $rc = 0 ] && grep -q 'the pipeline starts the next review itself' <<<"$note" && grep -q 'docs/usage.md: say more' <<<"$note" && [ "$(pr_field "$n2" .merged)" = false ] \
+    && pass H47 "request-changes by the independent reviewer: its comments are the operator's word for the developer, the pipeline starts the next review itself" "#$n2" || fail H47 "request-changes" "rc=$rc note=$note"
+  k=$(mktask 93); wt=$(mkwt ar3); edit A h48 "$wt"; export STUB_RESULT=fail; t0=$(date +%s)
+  hook developer "$wt" "$k" "docs: probe h48"; rc=$?; waitnote 93 "$t0"; note=$(cat "$STATE/hook/note-${OWNER}_${APP}-t93" 2>/dev/null)
+  [ $rc = 0 ] && grep -q "could not review" <<<"$note" && grep -q "Start the reviewer yourself with 'Review task #93.'" <<<"$note" \
+    && pass H48 "an independent reviewer that fails (no answer): the word falls back to the operator starting the reviewer" "$(head -c 90 <<<"$note")" || fail H48 "reviewer failure" "rc=$rc note=$note"
+  unset WF_CLAUDE STUB_RESULT
+}
+
 scenario_hookpar() {
   local P=$W/projpar p1 p2 n1 n2   # (not $W/proj: the hook scenario's checkout stays when both run in one go)
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
@@ -410,12 +438,13 @@ scenario_project() {
 
 case $GROUP in
   jail) scenario_jail;;
-  hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; };;
+  hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; };;
+  autoreview) setup_scratch && scenario_autoreview;;
   hookpar) setup_scratch && scenario_hookpar;;
   mount) scenario_mount;;
   project) scenario_project;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_hookpar; }; scenario_mount; scenario_project;;
-  *) echo "usage: phase2-check.sh hook|hookpar|jail|mount|project|all" >&2; exit 2;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_hookpar; }; scenario_mount; scenario_project;;
+  *) echo "usage: phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch
 print_table

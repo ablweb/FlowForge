@@ -27,10 +27,11 @@ Start the developer (`subagent_type: developer`; the optional `tester`, tests on
 
 **After an agent hands back**, the pipeline hook works on its own for up to 4 minutes (commit, checks, PR, CI, review packet). Ask for its word with
 `wf/status.sh PROJECT_DIR --wait N` (N the task number): it waits until the hook has ended and prints what it says. That is the pipeline's message: do what it says, nothing more.
-- "needs a review": start the reviewer (`subagent_type: reviewer`) with exactly `Review task #N.`
+- The reviewer agent starts by itself (an independent session of the pipeline): `--wait N` goes on until its verdict is posted and prints the word ("Merged", or its comments).
+- "needs a review" or "could not review … Start the reviewer yourself": start the reviewer (`subagent_type: reviewer`) with exactly `Review task #N.`
 - "waits for the operator's review": read the diff, then `wf/approve.sh PROJECT_DIR N` approves it as you, or send your comments to the same developer.
 - request-changes: the message carries the reviewer's comments; send them as they are to the same developer (SendMessage; the
-  developer cannot read the forge), then start a new reviewer. After 2 rounds it is an exception: see your policy, or stop and tell the user.
+  developer cannot read the forge); the pipeline starts the next review itself when the developer finishes (start a new reviewer yourself only when the word says so). After 2 rounds it is an exception: see your policy, or stop and tell the user.
 - "pipeline not started", "stopped" or "failed on the network": tell the user what it says; do not work around it.
 - merged, or "the forge merges it": the task is done.
 

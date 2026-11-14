@@ -45,7 +45,7 @@ top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || tell "pipeline not
 export FORGE_WORK=${top%%/.claude/worktrees/*}
 key=${FORGE_APP:-$(wfcfg .app)}; key=${key//\//_}-t$n; strikes=$ST/strikes-$id; packet=$FORGE_WORK/.claude/wf/review/t$n.md
 note=$ST/note-$key; printf 'running since %s\n' "$(date +%H:%M:%S)" >"$note"
-trap '[ "$(cut -c1-7 "$note" 2>/dev/null)" = running ] && echo "the hook ended without a word for the operator (nothing to ship, or it failed)" >"$note"; rm -f "$BODY"' EXIT
+trap '[ -z "${detached:-}" ] && [ "$(cut -c1-7 "$note" 2>/dev/null)" = running ] && echo "the hook ended without a word for the operator (nothing to ship, or it failed)" >"$note"; rm -f "$BODY"' EXIT
 strike() { # MESSAGE: back to the agent (it continues); after MAX rounds the hook gives up
   local k=$(( $(cat "$strikes" 2>/dev/null || echo 0) + 1 )); echo "$k" >"$strikes"
   [ "$k" -le "$MAX" ] || { rm -f "$strikes"; tell "pipeline stopped after $MAX rounds with the $type of task $n: $1"; }
@@ -150,6 +150,10 @@ Fix the files and finish again.";;
   ci="CI green"; [ "$s" = success ] || ci="CI still running (if it turns red: .claude/hooks/forge dev ci-log $pr, and give the log to the same developer)"
   if [ -n "$review" ]; then
     pack "$pr" || tell "PR #$pr (task $n): $ci, but the review packet could not be written"
+    if "$HERE/review-run.sh" start "$n"; then   # the independent reviewer (review-run.sh) runs on its own and gives the word when it is done: the note stays "running"
+      detached=1; printf 'running: the pipeline started the reviewer of task %s at %s (PR #%s, %s)\n' "$n" "$(date +%H:%M:%S)" "$pr" "$ci" >"$note"
+      jq -nc --arg m "[pipeline] PR #$pr (task $n): $ci; the pipeline started the reviewer. Its word: wf/status.sh $FORGE_WORK --wait $n" '{systemMessage: $m}'; exit 0
+    fi
     msg="PR #$pr (task $n): $ci; it needs a review. Next: start the reviewer with 'Review task #$n.'"
     [ -z "$rv_op" ] || msg+=" It also waits for the operator's review: read the diff (.claude/hooks/forge review pr-diff $pr), then approve it with wf/approve.sh $FORGE_WORK $pr."
     done_ "$msg"
@@ -187,7 +191,8 @@ review() {
     done_ "PR #$pr (task $n): $out. The forge merges it when CI is green."
   fi
   # the developer has no way to the forge, so the comments travel in the message: the operator hands them over as they are
-  done_ "PR #$pr (task $n): $out. Next: send the comments below, as they are, to the same developer (SendMessage), then start a new reviewer with 'Review task #$n.'
+  nextrv="then start a new reviewer with 'Review task #$n.'"; [[ $id == pipeline-* ]] && nextrv="the pipeline starts the next review itself"
+  done_ "PR #$pr (task $n): $out. Next: send the comments below, as they are, to the same developer (SendMessage); $nextrv.
 Reviewer's comments:
 ${body:0:3000}"
 }

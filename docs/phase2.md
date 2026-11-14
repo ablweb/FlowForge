@@ -15,7 +15,7 @@ operator (main session) ─▶ developer subagent   own worktree, file tools onl
               format ─▶ commit as bot-dev ─▶ rebase onto main ─▶ jailed quick check ─▶ push ─▶ PR ─▶ the reviews the task's labels name ─▶ merge scheduled ─▶ wait for CI (≤ 240 s)
                                │ red: the log goes back to the developer (5 rounds)      │ green
                                ▼                                                         ▼
-operator asks `status.sh --wait N` ─▶ the hook's word ─▶ starts the reviewer if asked ─▶ verdict posted by the hook ─▶ the forge merges
+operator asks `status.sh --wait N` ─▶ the hook starts the independent reviewer (review-run.sh) ─▶ verdict posted by the hook ─▶ the forge merges ─▶ the word
 ```
 
 | Piece | Where |
@@ -27,7 +27,7 @@ operator asks `status.sh --wait N` ─▶ the hook's word ─▶ starts the revi
 
 ## Checks
 
-`wf/phase2-check.sh hook|hookpar|jail|mount|project|all` runs without a model; CI runs for real on scratch repositories (68 rows, about 8 minutes,
+`wf/phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all` runs without a model; CI runs for real on scratch repositories (71 rows, about 11 minutes,
 `data/phase2-check-last.txt`). `wf/env-check.sh` covers the stack and the forge rules (76 rows, `data/env-check-last.txt`). Agents are checked live
 through the app: `wf/zone-probe.sh` (the zone) and an operator session in a mounted project (the benchmark `wf/bench.sh`, or a live run).
 

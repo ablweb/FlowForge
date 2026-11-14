@@ -40,7 +40,7 @@ H30   PASS  the project's formatter runs on the changed files before the check: 
 H36   PASS  a role with its own zone (tester: class A): a change to the code under t 
 H37   PASS  the same role changing class A files only: the pipeline ships them like  
 H38   PASS  the report stage ships nothing and says nothing (its final message is th 
-H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 214d74d
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 8398237
 H39   PASS  a class A PR of a task labelled review:agent: the hook asks bot-review,  #11
 H40   PASS  the reviewer's approval releases it and the forge merges                 bot-review:APPROVED
 H41   PASS  review:operator: the hook asks the operator, the merge waits, approve.sh PR #12 approved by the operator, merged 
@@ -48,7 +48,10 @@ H42   PASS  both labels: after the reviewer's approval the PR still waits for th
 H43   PASS  the hook's word is posted to the webhook URL in notify-url of the state  [operator/envcheck-app] pipeline not started: the developer's prompt names no ta
 H44   PASS  the same word is mailed to the address in notify-mail (SMTP through curl to operator@wf.invalid via the local Mailpit
 H45   PASS  notify.sh: sets both channels (mode 600), shows them without the secrets discord: set email: set discord: http://127.0.0.1:9/... email: to a@b.c,d@e.f via smtp://l
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #15 #14
+H46   PASS  review:agent: the hook starts the reviewer as an independent session (th #14: PR #14 (task 91): review APPROVED on #14 at 374a89d. Merged.
+H47   PASS  request-changes by the independent reviewer: its comments are the operat #15
+H48   PASS  an independent reviewer that fails (no answer): the word falls back to t the pipeline's reviewer of task 93 could not review: its session ended with an error (). S
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #17 #18
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
@@ -70,4 +73,4 @@ P05   PASS  waive.sh: the operator waives the review request of a class B PR, th
 P07   PASS  task.sh labels a class B task by the operator policy (follow: always      strict | non-trivial | never; review: risk | both), a class A task never; apply.sh refuses an unknown policy value|review:agent | review:agent |  |  | review:agent | review:operator | review:agent,review:operator |  | 
 P06   PASS  status.sh shows the stack, the project's roles, its open tasks and pull  
 
-0 checks failed, 68 rows total, 456s
+0 checks failed, 71 rows total, 657s

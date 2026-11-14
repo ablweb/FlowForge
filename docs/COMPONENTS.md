@@ -8,8 +8,8 @@ operator ─▶ main session ─▶ developer subagent        (own worktree, fil
                                ▼
                     pipeline hook (agent-done.sh) ──▶ forge tool ──▶ Forgejo ──▶ CI runner (job container)
                                ▲                                        │
-operator ─▶ main session ─▶ reviewer subagent ─ verdict ───────────────┘  merges after approval + green CI
-                               (reads the review packet the hook wrote)
+pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ verdict ┘  merges after approval + green CI
+                               (reads the review packet the hook wrote; or the operator starts it as a subagent: start: operator)
 ```
 
 ## 1. The stack (`wf/forgejo.sh up`, rootless podman)
@@ -43,11 +43,11 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | | `waive.sh` | an exception: the operator drops a PR's pending review request, then wakes the pipeline: updates a branch that fell behind, merges now if CI is green, else schedules the merge again |
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
-| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification (68 rows, about 8 minutes) |
+| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (71 rows, about 11 minutes) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 11 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 16 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 
@@ -60,6 +60,7 @@ operator ─▶ main session ─▶ reviewer subagent ─ verdict ────�
 | `.claude/settings.json` | generated from `wf.json`: the allow-list and deny rules, `autoMemoryEnabled: false`, the three hooks below; no sandbox |
 | `.claude/hooks/agent-done.sh` | `SubagentStop`, timeout 360 s: the pipeline (rules 12 to 16, 19 to 21) |
 | `.claude/hooks/agent-start.sh` | `SubagentStart` (matcher: the roles): the environment context, by stage, tools read from the agent's own file |
+| `.claude/hooks/review-run.sh` | the independent reviewer: `start N` (from the pipeline hook) runs `run N` in the background: a headless session with the review role, whose final message goes to the review stage of `agent-done.sh` |
 | `.claude/hooks/before-agent.sh` | `PreToolUse` on Agent, timeout 60 s: the forge's `main` into the checkout before a worktree is cut |
 | `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`: `sync`, `push`, `pr-open`, `review-request`, `task-labels`, `automerge`, `update-branch`, `approve`, …). Called by the hook; the operator may read with it (`task-show`, `ci-log`, `pr-show`) |
 | `.claude/hooks/jail.sh` | bubblewrap around the quick check and the formatter |

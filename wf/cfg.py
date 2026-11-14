@@ -83,6 +83,10 @@ def check(p, directory=None):
             errors.append(f"role {name}: stage must be one of {', '.join(STAGES)}")
         if classes is not None and (not isinstance(classes, list) or "C" in classes or not set(classes) <= set(risk)):
             errors.append(f"role {name}: classes must be risk classes other than C")
+        start = (((p.get("agents") or {}).get("roles") or {}).get(name) or {})
+        start = start.get("start") if isinstance(start, dict) else None
+        if start is not None and (stage != "review" or start not in ("pipeline", "operator")):
+            errors.append(f"role {name}: start (pipeline | operator) belongs to a role that serves review")
         tools = agent_tools(directory, name) if directory else None
         if directory and tools is None:
             errors.append(f"role {name}: no .claude/agents/{name}.md with a tools line")

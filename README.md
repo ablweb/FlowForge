@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 68 rows, about 8 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 71 rows, about 11 minutes; `wf/env-check.sh`: 76 rows, about 5 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -26,7 +26,7 @@ make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 (SMTP :1025) and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (8 s)
-make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 11 minutes)
+make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 16 minutes)
 make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
@@ -45,7 +45,7 @@ wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on m
 ```
 
 - Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
-  `Review task #N.` to the reviewer. The tasks are issues of the tasks repository: `wf/task.sh PROJECT_DIR new TITLE --target PATH... [--body TEXT]`
+  `Review task #N.` to the reviewer (the pipeline starts the reviewer itself; a role with `start: operator` leaves it to you). The tasks are issues of the tasks repository: `wf/task.sh PROJECT_DIR new TITLE --target PATH... [--body TEXT]`
   creates one (at least one target, a file or folder that exists; the risk class follows from the targets) and prints the developer's prompt;
   `prompt N` and `list` read them. The operator's instructions travel with the project in `.claude/skills/wf-operator`.
 - `wf/status.sh PROJECT_DIR` shows what is going on: tasks, open PRs with CI and reviews, the agents' worktrees, the pipeline's pending state.

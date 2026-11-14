@@ -54,7 +54,8 @@ agents:
   # The roles of a project (an agent file .claude/agents/<name>.md each) and the pipeline stage each one serves: implement (the hook
   # ships the files the agent changed: commit, check, PR), review (the hook posts the agent's verdict), report (nothing is shipped:
   # the agent's final message is for the operator). `classes` narrows a role's zone (default: the classes above): a tester changes
-  # tests and docs only, it does not overrule the developer. Part of the project's .claude/wf.json from the mount on.
+  # tests and docs only, it does not overrule the developer. A review role may say `start: operator` (default: pipeline): the hook
+  # starts the reviewer by itself, as an independent headless session, or leaves it to the operator's Agent call. Part of the project's .claude/wf.json from the mount on.
   roles:
     developer: implement
     reviewer: review

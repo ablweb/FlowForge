@@ -44,11 +44,12 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `waive.sh` | an exception: the operator drops a PR's pending review request, then wakes the pipeline: updates a branch that fell behind, merges now if CI is green, else schedules the merge again |
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
-| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (73 rows, about 12 minutes) |
+| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 9 minutes; `quick`: 16 rows, 8 s) |
+| | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (79 rows, about 25 minutes) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 17 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 34 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 
@@ -64,7 +65,8 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | `.claude/hooks/review-run.sh` | the independent reviewer: `start N` (from the pipeline hook) runs `run N` in the background: a headless session with the review role, whose final message goes to the review stage of `agent-done.sh` |
 | `.claude/hooks/before-agent.sh` | `PreToolUse` on Agent, timeout 60 s: the forge's `main` into the checkout before a worktree is cut |
 | `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`: `sync`, `push`, `pr-open`, `review-request`, `task-labels`, `automerge`, `update-branch`, `approve`, …). Called by the hook; the operator may read with it (`task-show`, `ci-log`, `pr-show`) |
-| `.claude/hooks/jail.sh` | bubblewrap around the quick check and the formatter |
+| `.claude/hooks/jail.sh` | bubblewrap around the quick check, the formatter and the architecture model |
+| `.claude/hooks/model.py` | `ci.model` by default: the architecture model of the code (`docs/architecture.generated.dsl`), deterministic, from the class B files |
 | `.claude/hooks/lib.sh`, `paths.py` | token handling, API and git helpers, `notify` (sends the hook's word to the webhook and the email of the state folder); the risk class of a path |
 | `.claude/wf.json` | the project's rules (class C, changed by `apply.sh`): forge address, repositories, CI (`image`, `full`, `fast`, `format`), risk classes with their `approver`, `policy` (`follow`, `review`), `agents.classes`, `agents.roles`. No secret, no machine path |
 | `CLAUDE.md`, `CODEOWNERS`, `.forgejo/workflows/ci.yml` | the project's facts (a skeleton; nothing tooling enforces, no access rules); generated from the risk classes; the CI file (rendered once at mount, checks out with `git` and the job token, no action download) |

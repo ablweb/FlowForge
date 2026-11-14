@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | hookpar | jail | mount | project | all
+# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | autoreview | model | hookpar | jail | mount | project | all
 #   hook     the project's .claude/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real
 #   hookpar  two developer hooks at the same time on one repository
 #   jail     the bubblewrap jail around the quick check
@@ -295,6 +295,47 @@ scenario_hookpar() {
   unset FORGE_APP FORGE_TASKS
 }
 
+# ---------------------------------------------------------------- model
+scenario_model() { # ci.model: after the rebase the hook runs it when a task changed class B files, and amends what it wrote under class A into the developer's commit
+  local P=$W/projmd keep=$W/wf.md a b c d e n rc files names=${MD_NAMES:-aaa zzz} p1 p2 n1 n2 m1 m2
+  export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
+  checkout_of "$APP" "$P" || { fail H49 "project checkout of the scratch repo" "clone failed"; return; }
+  HOOK=$P/.claude/hooks/agent-done.sh; cp "$P/.claude/wf.json" "$keep"
+  newmod() { # NAME DIR: a module and its own test file (class B)
+    printf '"""Probe module %s."""\n\n\ndef probe_%s():\n    return "%s"\n' "$1" "$1" "$1" >"$2/src/wordtools/$1.py"
+    printf 'import unittest\n\nfrom wordtools.%s import probe_%s\n\n\nclass Probe%sTest(unittest.TestCase):\n    def test_probe(self):\n        self.assertEqual(probe_%s(), "%s")\n' "$1" "$1" "$1" "$1" "$1" >"$2/tests/test_probe_$1.py"
+  }
+  pfiles() { api wf-admin GET "$(R $APP)/pulls/$1/files" | jq -r '[.[].filename] | sort | join(" ")'; }
+  setmodel() { jq --arg m "$1" '.ci.model = $m' "$keep" >"$P/.claude/wf.json"; }
+  a=$(mkwt md1); newmod md1 "$a"
+  hook developer "$a" 61 "feat: probe model one"; rc=$?; n=$(prn "feat: probe model one")
+  api wf-admin GET "$(R $APP)/contents/docs/architecture.generated.dsl?ref=agent/t61" | jq -r .content | base64 -d >"$W/md1.dsl"
+  [ $rc = 0 ] && [ -n "$n" ] && [ "$(pfiles "$n")" = "docs/architecture.generated.dsl src/wordtools/md1.py tests/test_probe_md1.py" ] && [ "$(api wf-admin GET "$(R $APP)/pulls/$n/commits" | jq length)" = 1 ] \
+    && [ "$(pr_field "$n" .title)" = "feat: probe model one" ] && grep -q 'component "md1.py" "Probe module md1."' "$W/md1.dsl" && python3 "$WF_ROOT/wf/dsl-check.py" "$W/md1.dsl" \
+    && pass H49 "a task that adds a module: the hook runs ci.model after the rebase and the model is in the developer's one commit (the PR title is still the agent's subject), valid and listing the module" "#$n" || fail H49 "model in the PR" "rc=$rc n=$n files=$(pfiles "$n") $(hout)"
+  setmodel 'printf x >docs/model-ran.txt'
+  b=$(mkwt md2); edit A m62 "$b"; hook developer "$b" 62 "docs: probe model two"; n=$(prn "docs: probe model two"); files=$(pfiles "$n")
+  c=$(mkwt md3); edit B m63 "$c"; hook developer "$c" 63 "feat: probe model three"; rc=$?; n=$(prn "feat: probe model three")
+  [ "$files" = "docs/usage.md" ] && [ $rc = 0 ] && [ "$(pfiles "$n")" = "docs/model-ran.txt src/wordtools/text.py tests/test_text.py" ] \
+    && pass H50 "ci.model runs only when the task changed class B files: a docs-only task leaves it alone" || fail H50 "model only for class B" "A=$files B=$(pfiles "$n")"
+  setmodel 'exit 1'
+  d=$(mkwt md4); edit B m64 "$d"; hook developer "$d" 64 "feat: probe model four"; rc=$?; n=$(prn "feat: probe model four")
+  setmodel 'printf x >.forgejo/workflows/evil.yml'
+  e=$(mkwt md5); edit B m65 "$e"; hook developer "$e" 65 "feat: probe model five"; local rc5=$?
+  [ $rc = 0 ] && [ "$(pfiles "$n")" = "src/wordtools/text.py tests/test_text.py" ] && [ $rc5 = 0 ] && grep -q "ci.model wrote outside the agents' zone: .forgejo/workflows/evil.yml" "$W/hout" && ! branch_exists agent/t65 \
+    && [ "$(nprs "feat: probe model five")" = 0 ] && [ -z "$(git -C "$e" status --porcelain)" ] \
+    && pass H51 "a failing ci.model is ignored (the PR ships without a model change); one that writes outside the agents' zone stops the pipeline, the file is removed, nothing is pushed" || fail H51 "failing and out-of-zone ci.model" "rc=$rc rc5=$rc5 $(hout) files=$(pfiles "$n")"
+  cp "$keep" "$P/.claude/wf.json"
+  read -r m1 m2 <<<"$names"; p1=$(mkwt md6); p2=$(mkwt md7); newmod "$m1" "$p1"; newmod "$m2" "$p2"
+  hook_run "$W/m6" developer "$p1" 66 "feat: probe $m1" & hook_run "$W/m7" developer "$p2" 67 "feat: probe $m2" & wait
+  n1=$(prn "feat: probe $m1"); n2=$(prn "feat: probe $m2")
+  hook reviewer "$P" 66 "verdict: approve" rv66; wait_merged "$n1" 120; hook reviewer "$P" 67 "verdict: approve" rv67; rc=$?; wait_merged "$n2" 180
+  api wf-admin GET "$(R $APP)/contents/docs/architecture.generated.dsl?ref=main" | jq -r .content | base64 -d >"$W/main.dsl"
+  [ "$(pr_field "$n1" .merged)" = true ] && [ "$(pr_field "$n2" .merged)" = true ] && grep -q "component \"$m1.py\"" "$W/main.dsl" && grep -q "component \"$m2.py\"" "$W/main.dsl" && python3 "$WF_ROOT/wf/dsl-check.py" "$W/main.dsl" \
+    && pass H52 "two tasks that add different modules at once: both merge and main's model lists both (the branch update merges the generated file cleanly)" "#$n1 #$n2" || fail H52 "two tasks, one generated file" "rc=$rc merged=$(pr_field "$n1" .merged)/$(pr_field "$n2" .merged) $(hout)"
+  cp "$keep" "$P/.claude/wf.json"; unset FORGE_APP FORGE_TASKS
+}
+
 # ---------------------------------------------------------------- jail
 scenario_jail() {
   local P=$W/jproj a rc
@@ -378,6 +419,21 @@ scenario_mount() {
   [ "$ci" = '["docker.io/library/node:22","npm ci && npm test","npm test"] ["docker.io/library/golang:1.23","go vet ./... && go test ./...","go test ./..."] ["docker.io/library/python:3.12","pip install -q -r requirements.txt && pip install -q pytest && python -m pytest","python -m pytest"] ["localhost/wf-tools:dev","make ci","make ci-fast"] ["docker.io/library/node:22","npm run all","npm test"] ' ] \
     && grep -qx '      image: docker.io/library/node:22' "$TC/node/.forgejo/workflows/ci.yml" && grep -qx '      - run: npm ci && npm test' "$TC/node/.forgejo/workflows/ci.yml" && grep -q 'detected the node toolchain' "$TC/node.out" && ! grep -q detected "$TC/make.out" \
     && pass M15 "mount.sh recognises the toolchain from a marker file (node, go, python; image from wf.yml): the CI file and wf.json follow; make ci wins over a marker, a flag over the detection" || fail M15 "toolchain detection" "$ci"
+  local G=$W/gen gf=docs/architecture.generated.dsl d1 d2 gk; rm -rf "$G"; mkdir -p "$G"; cp -a "$WF_ROOT/sample-app/." "$G/" && git -C "$G" init -q -b main && "$WF_ROOT/wf/mount.sh" "$G" operator/sample-app >/dev/null 2>&1
+  mkdir -p "$G/src/web/sub" "$G/src/web/lib" "$G/scripts"; printf '/** Web entry. */\nimport { a } from "./sub/a";\nconst b = require("./lib");\n' >"$G/src/web/main.js"; printf '// The a part.\nexport const a = 1;\n' >"$G/src/web/sub/a.ts"
+  printf 'export {};\n' >"$G/src/web/lib/index.js"; printf 'import "../main";\n' >"$G/src/web/main.test.js"; printf '// Package srv serves requests.\npackage srv\n' >"$G/src/srv.go"; printf '"""not code"""\n' >"$G/scripts/tool.py"
+  printf 'x = 1\n' >"$G/src/wordtools/a_b.py"; mkdir -p "$G/src/wordtools/a" && printf 'x = 2\n' >"$G/src/wordtools/a/b.py"; printf 'from . import cli\nfrom wordtools.text import slugify\n' >"$G/src/wordtools/c.py"
+  (cd "$G" && python3 .claude/hooks/model.py) && d1=$(md5sum <"$G/$gf") && (cd "$G" && python3 .claude/hooks/model.py) && d2=$(md5sum <"$G/$gf") && gk=$(cat "$G/$gf")
+  [ "$d1" = "$d2" ] && python3 "$WF_ROOT/wf/dsl-check.py" "$G/$gf" \
+    && grep -q 'm_src_wordtools_cli_py -> m_src_wordtools_text_py "imports"' <<<"$gk" && grep -q 'm_src_wordtools___main___py -> m_src_wordtools_cli_py "imports"' <<<"$gk" && grep -q 'm_src_wordtools_c_py -> m_src_wordtools_cli_py' <<<"$gk" && grep -q 'm_src_wordtools_c_py -> m_src_wordtools_text_py' <<<"$gk" && ! grep -q 'm_src_wordtools_c_py -> m_src_wordtools___init___py' <<<"$gk" \
+    && grep -q 'component "cli.py" "wordtools command line' <<<"$gk" && grep -q 'm_src_web_main_js -> m_src_web_sub_a_ts "imports"' <<<"$gk" && grep -q 'm_src_web_main_js -> m_src_web_lib_index_js "imports"' <<<"$gk" \
+    && grep -q 'component "srv.go" "serves requests." "Go"' <<<"$gk" && ! grep -q 'srv.go.* -> \|-> .*srv_go' <<<"$gk" && ! grep -q 'main.test.js\|tool.py' <<<"$gk" && grep -q 'm_src_wordtools_a_b_py_1' <<<"$gk" && grep -q 'container "web"' <<<"$gk" && grep -q 'container "src"' <<<"$gk" \
+    && pass M16 "model.py: one container per top-level folder of class B, one component per code file with its docstring or comment, imports of python and javascript/typescript as relationships; tests and files outside class B left out; same input, same bytes; colliding names get distinct identifiers" || fail M16 "model.py" "$(python3 "$WF_ROOT/wf/dsl-check.py" "$G/$gf" 2>&1 | head -3 | oneline) $d1/$d2"
+  printf 'workspace "x" {\n model {\n  a = softwareSystem "A" "d"\n  a = softwareSystem "B" "d"\n  a -> ghost "uses"\n }\n' >"$G/bad.dsl"
+  out=$(python3 "$WF_ROOT/wf/dsl-check.py" "$G/bad.dsl" 2>&1); rc=$?
+  rm -rf "$W/mnt3"; mkdir -p "$W/mnt3" && git -C "$W/mnt3" init -q && "$WF_ROOT/wf/mount.sh" "$W/mnt3" operator/m3 --model "" >/dev/null 2>&1
+  [ $rc = 1 ] && grep -q 'duplicate identifier a' <<<"$out" && grep -q 'ghost is not defined' <<<"$out" && grep -q 'unbalanced braces' <<<"$out" && [ "$(jq -r '.ci.model' "$G/.claude/wf.json")" = "python3 .claude/hooks/model.py" ] && [ "$(jq -r '.ci.model // "none"' "$W/mnt3/.claude/wf.json")" = none ] \
+    && pass M17 "dsl-check.py reports a duplicate identifier, an undefined endpoint and unbalanced braces; mount.sh writes ci.model by default and --model '' leaves it out" || fail M17 "dsl-check and ci.model at mount" "rc=$rc $(oneline <<<"$out")"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)
@@ -461,12 +517,13 @@ scenario_project() {
 
 case $GROUP in
   jail) scenario_jail;;
-  hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; };;
+  hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; };;
   autoreview) setup_scratch && scenario_autoreview;;
+  model) setup_scratch && scenario_model;;
   hookpar) setup_scratch && scenario_hookpar;;
   mount) scenario_mount;;
   project) scenario_project;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_hookpar; }; scenario_mount; scenario_project;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; scenario_hookpar; }; scenario_mount; scenario_project;;
   *) echo "usage: phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch

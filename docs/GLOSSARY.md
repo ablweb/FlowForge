@@ -123,8 +123,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (73 rows, about 12 minutes). |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 9 minutes; `quick`: 16 rows, 8 s). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (79 rows, about 25 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
@@ -135,6 +135,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
 | **UI** | A user interface over the workflow. Not started. |
-| **Structurizr DSL** | Text format for architecture (C4) models. `docs/architecture.dsl` is hand-written; automating it in the pipeline is not started. |
+| **Structurizr DSL** | Text format for architecture (C4) models. This repository's own `docs/architecture.dsl` is hand-written; a mounted project gets a generated one (architecture model). |
+| **architecture model / `ci.model`** | The Structurizr DSL file `docs/architecture.generated.dsl` of a project's code: a container per top-level folder of class B, a component per code file (described by its first docstring or comment), imports as relationships (python, javascript, typescript). `ci.model` in `.claude/wf.json` is the command that makes it, `model.py` by default. `mount.sh` makes the first one; the hook regenerates it after the sync when a task changed class B files and amends it into the developer's commit. |
 | **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |
 | **`agentForge.old`** | The earlier custom runtime, paused. Not part of this project. |

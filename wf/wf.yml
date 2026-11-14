@@ -79,6 +79,7 @@ ci:
   full: make ci
   fast: make ci-fast
   format: python3 scripts/format.py "$@"   # optional: the formatter the hook runs on the developer's changed files (they are "$@") before the quick check
+  model: python3 .claude/hooks/model.py   # optional: the architecture model; the hook runs it, jailed, after the rebase when the task changed class B files, and amends what it wrote under class A (docs/) into the commit
   # When the project has no `make ci` target, mount.sh recognises its toolchain from a marker file (package.json, go.mod, Cargo.toml,
   # pyproject.toml, setup.py, requirements.txt) and writes this job image and that toolchain's test commands instead of the three above.
   toolchain_images:

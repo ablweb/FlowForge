@@ -1,5 +1,5 @@
 #!/bin/bash
-# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND]: gives an existing git project the
+# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND] [--model COMMAND]: gives an existing git project the
 # workflow, files only. Copies the template (template/) into the project: the agents and the pipeline scripts (.claude/agents,
 # .claude/hooks), a CLAUDE.md skeleton, and writes .claude/wf.json, the project's own workflow config: its forge repositories (tasks
 # default to OWNER/<app>-tasks), its CI (job image, the full check CI runs, the quick check the pipeline runs) and the risk and agent
@@ -12,8 +12,8 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; shift 2
 tasks=${repo}-tasks; [ $# -gt 0 ] && [[ $1 != --* ]] && { tasks=$1; shift; }
-image= full= fast= fmt=
-while [ $# -gt 0 ]; do case $1 in --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; --format) fmt=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
+image= full= fast= fmt=; unset model
+while [ $# -gt 0 ]; do case $1 in --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; --format) fmt=$2;; --model) model=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
 [ -e "$proj/.git" ] || { say "mount.sh: $proj is not a git project"; exit 2; }
 toolchain() { # DIR: "NAME|FULL|FAST" of the project's toolchain; nothing when it has `make ci` or no marker file. The fast check has no install step: the jail has no network
   local d=$1 t install=
@@ -35,7 +35,7 @@ if [ -n "$kind" ]; then
     say "  the quick check runs in the jail, without network: it must pass in your checkout with no download (--image, --ci, --fast or wf/apply.sh change these)"; }
   image=${image:-$stack_image} full=${full:-$tfull} fast=${fast:-$tfast}
 fi
-image=${image:-$(cfg get ci.image)} full=${full:-$(cfg get ci.full)} fast=${fast:-$(cfg get ci.fast)}
+image=${image:-$(cfg get ci.image)} full=${full:-$(cfg get ci.full)} fast=${fast:-$(cfg get ci.fast)} model=${model-$(cfg get ci.model)}   # --model "" : no model
 [ -n "$fmt" ] || ! [ -f "$proj/scripts/format.py" ] || fmt=$(cfg get ci.format)   # the default formatter only where the project has its script
 [[ $repo == */* && $tasks == */* ]] || { say "mount.sh: repositories are owner/name"; exit 2; }
 T=$WF_ROOT/template; proj=$(cd "$proj" && pwd)
@@ -58,10 +58,14 @@ for f in "$T"/.claude/agents/*.md; do put "$f" "$proj/.claude/agents/$(basename 
 mkdir -p "$proj/.claude/skills/wf-operator"; put "$T/.claude/skills/wf-operator/SKILL.md" "$proj/.claude/skills/wf-operator/SKILL.md"   # the operator's own: agents do not load skills
 for f in "$T"/.claude/hooks/*; do [ -f "$f" ] && put "$f" "$proj/.claude/hooks/$(basename "$f")"; done
 put "$T/CLAUDE.md" "$proj/CLAUDE.md"   # a skeleton; the project's own CLAUDE.md stays
-[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
+[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
 [ -e "$proj/.forgejo/workflows/ci.yml" ] && say "kept (exists): .forgejo/workflows/ci.yml" || { ci_file >"$proj/.forgejo/workflows/ci.yml"; say "added: .forgejo/workflows/ci.yml"; }
 gen "$proj/.claude/settings.json" cfg claude-project "$proj"
 gen "$proj/CODEOWNERS" cfg codeowners "$proj"
+m=$(jq -r '.ci.model // empty' "$proj/.claude/wf.json")   # the first model, so that two tasks never both add it (that would conflict at the merge)
+if [ "$m" = "$(cfg get ci.model)" ] && [ ! -e "$proj/docs/architecture.generated.dsl" ]; then
+  (cd "$proj" && sh -c "$m") && [ -e "$proj/docs/architecture.generated.dsl" ] && say "added: docs/architecture.generated.dsl"
+fi
 for line in ".claude/settings.local.json" ".claude/worktrees/" ".claude/wf/"; do grep -qxF "$line" "$proj/.gitignore" 2>/dev/null || printf '%s\n' "$line" >>"$proj/.gitignore"; done
 
 for c in "$(jq -r .ci.full "$proj/.claude/wf.json")" "$(jq -r .ci.fast "$proj/.claude/wf.json")"; do   # a make target the project lacks

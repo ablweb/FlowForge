@@ -2,7 +2,8 @@
 # SubagentStop hook: Claude Code runs it on the host when a subagent finishes, and this is where the pipeline starts. Agents
 # have file tools only (no shell, no git, no credential): everything git and forge happens here. The role is the agent_type
 # Claude Code reports, the task number N comes from the operator's prompt ("Task #N"), the agent's answer from its last message.
-#   implement  formats the changed files (ci.format, jailed) and commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the jailed quick check (ci.fast of
+#   implement  formats the changed files (ci.format, jailed) and commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the architecture
+#              model (ci.model, jailed, when the change touches class B; what it writes joins the commit) -> the jailed quick check (ci.fast of
 #              .claude/wf.json, e.g. make ci-fast) -> push ->
 #              PR (first round) with the merge scheduled -> wait for CI (at most 4 minutes, while the agent's context is still
 #              cached). Whatever is wrong, a red CI included, goes back to the developer as feedback (exit 2); after 5 rounds the
@@ -105,6 +106,17 @@ implement() {
   fi
   out=$("$FORGE" dev sync 2>&1); rc=$?   # a branch cut from an older main would be blocked at the merge
   [ $rc = 3 ] && reapply; [ $rc = 0 ] || tell "pipeline stopped (task $n): $out"
+  # the architecture model (ci.model), after the rebase so that it is made from the files main will hold: it runs jailed when the task changed class B files;
+  # it may write class A files only (docs/), which are amended into the developer's commit. A failing command leaves the model as it was.
+  model=$(wfcfg '.ci.model // empty'); cls=$(git diff --name-only "$(git merge-base HEAD refs/wf/main)" HEAD | python3 "$HERE/paths.py" classify)
+  if [ -n "$model" ] && grep -q '^B ' <<<"$cls"; then
+    "$HERE/jail.sh" "$top" sh -c "$model" >/dev/null 2>&1 || true
+    bad=$(changed | python3 "$HERE/paths.py" outside | tr '\n' ' ')
+    if [ -n "$bad" ]; then git checkout -q -- . && git clean -fdq; tell "pipeline stopped (task $n): ci.model wrote outside the agents' zone: $bad(change it with wf/apply.sh)"; fi
+    if [ -n "$(changed)" ]; then
+      git add -A && git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=bot-dev -c "user.email=bot-dev@$EMAIL_DOMAIN" commit -q --amend --no-edit || tell "pipeline stopped: commit failed in $top"
+    fi
+  fi
   # hooks run outside any sandbox and the quick check runs code the agent wrote: jail it (read-only root, no network, no home)
   fast=$(wfcfg .ci.fast); fast=${fast:-make ci-fast}
   out=$("$HERE/jail.sh" "$top" sh -c "$fast" 2>&1) || strike "$fast is failing, fix the files and finish again:

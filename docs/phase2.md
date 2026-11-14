@@ -12,7 +12,7 @@ compute in the agent zone, and a hook runs the pipeline when one of them hands b
 operator (main session) ─▶ developer subagent   own worktree, file tools only, read/write only the agent classes' paths
                                │ hands back (SubagentHandback)
                                ▼  SubagentStop hook (host side, .claude/hooks/agent-done.sh of the project)
-              format ─▶ commit as bot-dev ─▶ rebase onto main ─▶ jailed quick check ─▶ push ─▶ PR ─▶ the reviews the task's labels name ─▶ merge scheduled ─▶ wait for CI (≤ 240 s)
+              format ─▶ commit as bot-dev ─▶ rebase onto main ─▶ architecture model ─▶ jailed quick check ─▶ push ─▶ PR ─▶ the reviews the task's labels name ─▶ merge scheduled ─▶ wait for CI (≤ 240 s)
                                │ red: the log goes back to the developer (5 rounds)      │ green
                                ▼                                                         ▼
 operator asks `status.sh --wait N` ─▶ the hook starts the independent reviewer (review-run.sh) ─▶ verdict posted by the hook ─▶ the forge merges ─▶ the word
@@ -27,7 +27,7 @@ operator asks `status.sh --wait N` ─▶ the hook starts the independent review
 
 ## Checks
 
-`wf/phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all` runs without a model; CI runs for real on scratch repositories (73 rows, about 12 minutes,
+`wf/phase2-check.sh hook|autoreview|model|hookpar|jail|mount|project|all` runs without a model; CI runs for real on scratch repositories (79 rows, about 25 minutes,
 `data/phase2-check-last.txt`). `wf/env-check.sh` covers the stack and the forge rules (76 rows, `data/env-check-last.txt`). Agents are checked live
 through the app: `wf/zone-probe.sh` (the zone) and an operator session in a mounted project (the benchmark `wf/bench.sh`, or a live run).
 
@@ -58,6 +58,9 @@ through the app: `wf/zone-probe.sh` (the zone) and an operator session in a moun
 - The write side of the zone (Edit and Write outside the agent classes) is refused by the same rules as the reads but is not exercised by a live agent.
 - A PR approved while its CI still runs, when `main` moves on at that moment, is outdated and stays blocked (updating it would dismiss the approval): the
   operator starts a new reviewer. Every other case is handled.
+- Two open PRs that change the architecture model in neighbouring lines (two tasks adding files that sort next to each other) conflict when the second is
+  updated: the forge answers 409, the reviewer's hook says the review was not posted, and the operator resumes the developer to resolve the conflict
+  (the hook regenerates the model after the next sync). Measured 2026-11-14 (a probe with `MD_NAMES="aaa aab"`); the forge's merge ignores `merge=union` in `.gitattributes`. Tasks that add files far apart merge cleanly (H52).
 - Not exercised live: feedback to an agent after its hand-back (a red quick check or CI), the 360 s kill timeout, the policies `follow=never` and `review=none`.
 
 ## Baseline (T2: the numbers a dispatcher has to beat)

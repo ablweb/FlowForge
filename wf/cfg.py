@@ -2,7 +2,7 @@
 """Read wf/wf.yml, and a project's .claude/wf.json, for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | classify [path...]
-       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT]    the first .claude/wf.json of a project, from the defaults
+       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL]]    the first .claude/wf.json of a project, from the defaults
        | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | check PROJECT_DIR
 Without PROJECT_DIR the renders use the defaults of wf.yml (risk, agents); with it, the project's own .claude/wf.json.
 """
@@ -28,12 +28,12 @@ def project(directory=None):
     return {"risk": CFG["risk"], "agents": CFG["agents"]}
 
 
-def project_config(app, tasks, image, full, fast, fmt=""):
+def project_config(app, tasks, image, full, fast, fmt="", model=""):
     """A project's first .claude/wf.json: forge address and repositories, its CI, and the default risk and agent classes. The
     project owns it from then on (wf/apply.sh changes it). No secret, no machine path."""
     f = CFG["forgejo"]
     return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
-                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {})},
+                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model else {})},
                        "risk": CFG["risk"], "policy": CFG["policy"],
                        "agents": {"classes": CFG["agents"]["classes"], "roles": CFG["agents"]["roles"]}}, indent=2)
 
@@ -200,7 +200,7 @@ def main(argv):
     elif cmd == "classify":
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
-        print(project_config(*argv[2:8]))
+        print(project_config(*argv[2:9]))
     elif cmd == "codeowners":
         print(codeowners(project(arg)))
     elif cmd == "protected":

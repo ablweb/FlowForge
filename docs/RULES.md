@@ -64,8 +64,8 @@ The rules of the project and what enforces each. Terms are in [GLOSSARY.md](GLOS
 |---|---|---|
 | 25 | Access tokens live only in the state folder (mode 700), outside every project: never in git, a command line or output, hidden in the jail. The pipeline pushes from a clean temporary repository. | `lib.sh`, `jail.sh`, forge tool |
 | 26 | A project holds the whole template and its own rules (`.claude/wf.json`), and no machine path. Rules change only through `apply.sh` (the operator runs it, the user approves; class C is never an agent class), the template files only through `upgrade.sh`; `mount.sh` never overwrites. | `mount.sh`, `cfg.py check`, `apply.sh`, `upgrade.sh` |
-| 27 | The project's own commands run its checks: `ci.full` in CI, `ci.fast` in the hook, `ci.format` before the commit. Nothing requires `make` or Python; style is the formatter's job. | `mount.sh`, CI file, hook |
-| 28 | In scope: the CI/CD pipeline on Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, generated Structurizr DSL, packages, a GitHub host, containers for agents. Keep it lean: no new mechanism without a measured need; docs use only terms of the glossary. | user decision |
+| 27 | The project's own commands run its checks: `ci.full` in CI, `ci.fast` in the hook, `ci.format` before the commit. `mount.sh` proposes them from the project's toolchain (toolchain detection) and the project owns them from then on. Nothing requires `make` or Python; style is the formatter's job. | `mount.sh`, CI file, hook |
+| 28 | In scope: the CI/CD pipeline on Forgejo, driven by Claude Code's native features. Out of scope for now: Agent SDK dispatcher, UI, packages, containers for agents. Planned, not started: a GitHub host, a hook that generates the Structurizr DSL. Keep it lean: no new mechanism without a measured need; docs use only terms of the glossary. | user decision |
 
 ## Measurement
 

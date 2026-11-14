@@ -79,6 +79,13 @@ ci:
   full: make ci
   fast: make ci-fast
   format: python3 scripts/format.py "$@"   # optional: the formatter the hook runs on the developer's changed files (they are "$@") before the quick check
+  # When the project has no `make ci` target, mount.sh recognises its toolchain from a marker file (package.json, go.mod, Cargo.toml,
+  # pyproject.toml, setup.py, requirements.txt) and writes this job image and that toolchain's test commands instead of the three above.
+  toolchain_images:
+    node: docker.io/library/node:22
+    go: docker.io/library/golang:1.23
+    rust: docker.io/library/rust:1
+    python: docker.io/library/python:3.12
 
 # risk, agents and ci above are the defaults a project starts from: mount.sh writes them into the project's .claude/wf.json, which
 # the project then owns (wf/apply.sh changes it). The profiles below are the forge rules every project's two repositories get.

@@ -27,7 +27,7 @@ operator asks `status.sh --wait N` ─▶ the hook starts the independent review
 
 ## Checks
 
-`wf/phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all` runs without a model; CI runs for real on scratch repositories (71 rows, about 11 minutes,
+`wf/phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all` runs without a model; CI runs for real on scratch repositories (73 rows, about 12 minutes,
 `data/phase2-check-last.txt`). `wf/env-check.sh` covers the stack and the forge rules (76 rows, `data/env-check-last.txt`). Agents are checked live
 through the app: `wf/zone-probe.sh` (the zone) and an operator session in a mounted project (the benchmark `wf/bench.sh`, or a live run).
 

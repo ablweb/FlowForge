@@ -369,6 +369,15 @@ scenario_mount() {
   [ "$roles" = '{"developer":"implement","reviewer":"review","tester":{"stage":"implement","classes":["A"]}}' ] && [ $ra = 0 ] && [ $rb = 2 ] && [ $rc3 = 2 ] && [ $rd = 2 ] \
     && [[ $e4 == *"Nothing you do is committed"* && $e5 == *"commit message"* && $mt == "developer|reviewer|scout|tester" ]] \
     && pass M14 "roles are mapped to stages in wf.json: the environment text follows the stage, the matcher follows the roles; a reviewer that implements, a tester in class C and a role without a file are refused" || fail M14 "roles and stages" "roles=$roles ra=$ra rb=$rb rc3=$rc3 rd=$rd mt=$mt"
+  local TC=$W/tc k ci; mkdir -p "$TC"; rm -rf "${TC:?}"/*
+  for k in node go py make flag; do mkdir "$TC/$k" && git -C "$TC/$k" init -q -b main; done
+  printf '{}\n' >"$TC/node/package.json"; : >"$TC/node/package-lock.json"; printf 'module x\n' >"$TC/go/go.mod"; printf 'pytest\n' >"$TC/py/requirements.txt"
+  printf 'ci:\n\t@true\n' >"$TC/make/Makefile"; printf '{}\n' >"$TC/make/package.json"; printf '{}\n' >"$TC/flag/package.json"
+  for k in node go py make; do "$WF_ROOT/wf/mount.sh" "$TC/$k" operator/$k >"$TC/$k.out" 2>&1; done; "$WF_ROOT/wf/mount.sh" "$TC/flag" operator/flag --ci "npm run all" >/dev/null 2>&1
+  ci=$(for k in node go py make flag; do jq -c '.ci | [.image, .full, .fast]' "$TC/$k/.claude/wf.json"; done | tr '\n' ' ')
+  [ "$ci" = '["docker.io/library/node:22","npm ci && npm test","npm test"] ["docker.io/library/golang:1.23","go vet ./... && go test ./...","go test ./..."] ["docker.io/library/python:3.12","pip install -q -r requirements.txt && pip install -q pytest && python -m pytest","python -m pytest"] ["localhost/wf-tools:dev","make ci","make ci-fast"] ["docker.io/library/node:22","npm run all","npm test"] ' ] \
+    && grep -qx '      image: docker.io/library/node:22' "$TC/node/.forgejo/workflows/ci.yml" && grep -qx '      - run: npm ci && npm test' "$TC/node/.forgejo/workflows/ci.yml" && grep -q 'detected the node toolchain' "$TC/node.out" && ! grep -q detected "$TC/make.out" \
+    && pass M15 "mount.sh recognises the toolchain from a marker file (node, go, python; image from wf.yml): the CI file and wf.json follow; make ci wins over a marker, a flag over the detection" || fail M15 "toolchain detection" "$ci"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)
@@ -434,7 +443,20 @@ scenario_project() {
   out=$("$WF_ROOT/wf/status.sh" "$N" 2>&1); rc=$?
   [ $rc = 0 ] && [[ $out == *"== stack"* && $out == *"== project $OWNER/$app"* && $out == *"roles: developer=implement"* && $out == *"-- tasks of $OWNER/$tasks (open)"* && $out == *"#1 [risk:A, status:todo] Add a thing"* && $out == *"-- pull requests (open)"* && $out == *"-- pipeline state"* ]] && ! grep -qE 'token|Authorization' <<<"$out" \
     && pass P06 "status.sh shows the stack, the project's roles, its open tasks and pull requests, the agents' worktrees and the pipeline's pending state, no secret" || fail P06 "status.sh" "rc=$rc $(oneline <<<"$out")"
-  for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
+  local I=$W/wfcheck-init ia=wfcheck-init h0 h1 n0 n1 st
+  for r in "$ia" "$ia-tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
+  mkdir -p "$I" && cp -a "$WF_ROOT/sample-app/." "$I/" && git -C "$I" init -q -b main && git -C "$I" add -A && git -C "$I" -c user.name=t -c user.email=t@x commit -qm "a project" && printf 'wip\n' >"$I/notes.txt"
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
+  out=$("$WF_ROOT/wf/init.sh" "$I" 2>&1); rc=$?; h0=$(git -C "$I" rev-parse HEAD); n0=$(git -C "$I" rev-list --count HEAD)
+  out2=$("$WF_ROOT/wf/init.sh" "$I" 2>&1); h1=$(git -C "$I" rev-parse HEAD); n1=$(git -C "$I" rev-list --count HEAD); st=$(git -C "$I" status --porcelain)
+  "$WF_ROOT/wf/init.sh" "$W/not-a-project" >/dev/null 2>&1; local r3=$?
+  [ $rc = 0 ] && [ "$n0" = 2 ] && [ "$(git -C "$I" log -1 --format=%s)" = "chore: mount the workflow" ] && ! git -C "$I" show --name-only --format= HEAD | grep -q notes.txt && [ "$st" = "?? notes.txt" ] \
+    && [ "$(api wf-admin GET "/repos/$OWNER/$ia/branches/main" | jq -r .commit.id)" = "$h0" ] && api wf-admin GET "/repos/$OWNER/$ia-tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null \
+    && [ "$h1" = "$h0" ] && [ "$n1" = "$n0" ] && [ $r3 = 2 ] \
+    && pass P08 "init.sh mounts, commits only the mounted files (the user's other changes stay) and sets up the forge in one command; the repository is named after the folder; rerunning changes nothing; a folder that is not a git project is refused" "$ia" \
+    || fail P08 "init.sh" "rc=$rc n0=$n0 n1=$n1 r3=$r3 st=$st $(oneline <<<"$out $out2")"
+  unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+  for r in "$app" "$tasks" "$ia" "$ia-tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 
 case $GROUP in

@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 71 rows, about 11 minutes; `wf/env-check.sh`: 76 rows, about 5 minutes; 2026-11-11): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 73 rows, about 12 minutes; `wf/env-check.sh`: 76 rows, about 5 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -26,7 +26,7 @@ make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 (SMTP :1025) and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (8 s)
-make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 16 minutes)
+make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 17 minutes)
 make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
@@ -36,13 +36,15 @@ outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD 
 
 ## Using the workflow (operator)
 
-Once per machine: `make image up bootstrap` (the stack and the accounts). Then, per project:
+`wf/init.sh PROJECT_DIR [OWNER/APP] [mount options]` does all of this in one command: it checks the tools, builds the job image and brings up the stack and the accounts when they are missing, mounts, commits the mounted files (only them) and sets the project up. OWNER/APP defaults to `operator/<folder name>`; rerunning is safe. By hand: once per machine `make image up bootstrap` (the stack and the accounts), then, per project:
 
 ```
 wf/mount.sh PROJECT_DIR operator/my-app [--image IMAGE --ci "npm test" --fast "npm run lint" --format 'npx prettier --write "$@"']   # files only, nothing overwritten
 git -C PROJECT_DIR add -A && git -C PROJECT_DIR commit -m "chore: mount the workflow"
 wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on main) and operator/my-app-tasks, with the rules
 ```
+
+`--image`, `--ci` and `--fast` default to the project's toolchain: a `make ci` target keeps `make ci` and `make ci-fast` and the default job image; otherwise a marker file picks node (`package.json`), go (`go.mod`), rust (`Cargo.toml`) or python (`pyproject.toml`, `setup.py`, `requirements.txt`) with its job image (`ci.toolchain_images` in `wf/wf.yml`) and test commands, and `mount.sh` says what it chose. The quick check runs in the jail without network, so it must pass in the checkout with no download; change it with `wf/apply.sh` otherwise.
 
 - Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
   `Review task #N.` to the reviewer (the pipeline starts the reviewer itself; a role with `start: operator` leaves it to you). The tasks are issues of the tasks repository: `wf/task.sh PROJECT_DIR new TITLE --target PATH... [--body TEXT]`

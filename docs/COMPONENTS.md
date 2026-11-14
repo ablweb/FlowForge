@@ -33,7 +33,8 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `lib.sh` | helpers of the stack scripts, on top of the template's `lib.sh` |
 | Stack | `forgejo.sh` | `up`, `down`, `status`, `reset`, `gc`; `api` and `git` helpers |
 | | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `wf.yml` (idempotent); the six benchmark tasks |
-| Operator tools | `mount.sh` | gives a git project the workflow, files only: the template, a first `wf.json`, the CI file, `settings.json`, `CODEOWNERS`; nothing is overwritten |
+| Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
+| | `mount.sh` | gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, else from the defaults), the CI file, `settings.json`, `CODEOWNERS`; nothing is overwritten |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
 | | `upgrade.sh` | reports the template files that differ from `template/`; `--apply` replaces and lands them through `apply.sh` |
@@ -44,10 +45,10 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
 | Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (71 rows, about 11 minutes) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (73 rows, about 12 minutes) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 16 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 17 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 

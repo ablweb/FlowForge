@@ -79,6 +79,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **force-merge** | A merge by `operator` that overrides the checks. The only way class C lands. |
 | **land / `land.sh`** | The operator tool that puts class C files of a project on its main through a PR and a force-merge. |
 | **project config / `.claude/wf.json`** | A project's own workflow rules: repositories, CI, risk classes, agent classes. Written by `mount.sh`, changed by `apply.sh`. |
+| **init / `init.sh`** | Mount, commit of the mounted files and setup of a project in one command; it first builds the job image and brings up the stack and the accounts when they are missing. |
+| **toolchain detection** | `mount.sh` recognising the language toolchain of a project (node, go, rust, python) from a marker file when the project has no `make ci` target: the job image (`ci.toolchain_images` in `wf.yml`) and the test commands it writes into `.claude/wf.json`. A flag overrides it. |
 | **setup / `setup.sh`** | Putting a mounted project on the forge: its app and tasks repositories with the profiles' rules. |
 | **upgrade / `upgrade.sh`** | Bringing the template files of a mounted project (agents, pipeline scripts) up to date with `template/`: a report of what differs, and with `--apply` the replacement landed through `apply.sh`. |
 | **apply / `apply.sh`** | Changing a project's rules: edit `.claude/wf.json`, render, land, update the forge's protection. |
@@ -122,7 +124,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (71 rows, about 11 minutes). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (73 rows, about 12 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |

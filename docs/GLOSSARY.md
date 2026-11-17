@@ -80,7 +80,10 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **land / `land.sh`** | The operator tool that puts class C files of a project on its main through a PR and a force-merge. |
 | **project config / `.claude/wf.json`** | A project's own workflow rules: repositories, CI, risk classes, agent classes. Written by `mount.sh`, changed by `apply.sh`. |
 | **init / `init.sh`** | Mount, commit of the mounted files and setup of a project in one command; it first builds the job image and brings up the stack and the accounts when they are missing. |
-| **toolchain detection** | `mount.sh` recognising the language toolchain of a project (node, go, rust, python) from a marker file when the project has no `make ci` target: the job image (`ci.toolchain_images` in `wf.yml`) and the test commands it writes into `.claude/wf.json`. A flag overrides it. |
+| **toolchain detection** | `mount.sh` recognising the language toolchain of a project from the marker file of a language pack when the project has no `make ci` target: the job image and the test commands it writes into `.claude/wf.json`. The first pack by name wins when a folder has two. A flag overrides it. |
+| **language pack** | `packs/<name>/`, the optional part of wf that knows one language (node, go, rust and python ship): `detect.py` (marker files, job image, test commands) and `reader.py` (its reader). Nothing outside `packs/` names a language; `WF_PACKS` points at another folder. |
+| **reader** | The module of a language pack that `model.py` loads from `.claude/hooks/readers/<pack>.py` (`mount.sh` copies one for each language the project has files in): the file extensions it reads, which files are tests, the comment that describes a file, the imports between files. With no reader the architecture model writes nothing. |
+| **CI component** | A folder of a project with its own job image, full check, quick check and formatter (`ci.components` of `.claude/wf.json`; a project without the list has one, at the root). The CI file has one job per component and the job `ci`, which runs always and passes only when every component passed: its status `ci / ci (pull_request)` is the one the forge requires. The hook runs the quick check and the formatter of the components a task touches, in their folders. `mount.sh` finds one component per folder below the root that has a toolchain when the root has none. |
 | **setup / `setup.sh`** | Putting a mounted project on the forge: its app and tasks repositories with the profiles' rules. |
 | **upgrade / `upgrade.sh`** | Bringing the template files of a mounted project (agents, pipeline scripts) up to date with `template/`: a report of what differs, and with `--apply` the replacement landed through `apply.sh`. |
 | **apply / `apply.sh`** | Changing a project's rules: edit `.claude/wf.json`, render, land, update the forge's protection. |
@@ -123,8 +126,8 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 9 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (79 rows, about 25 minutes). |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (87 rows, about 12 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
@@ -136,6 +139,6 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
 | **UI** | A user interface over the workflow. Not started. |
 | **Structurizr DSL** | Text format for architecture (C4) models. This repository's own `docs/architecture.dsl` is hand-written; a mounted project gets a generated one (architecture model). |
-| **architecture model / `ci.model`** | The Structurizr DSL file `docs/architecture.generated.dsl` of a project's code: a container per top-level folder of class B, a component per code file (described by its first docstring or comment), imports as relationships (python, javascript, typescript). `ci.model` in `.claude/wf.json` is the command that makes it, `model.py` by default. `mount.sh` makes the first one; the hook regenerates it after the sync when a task changed class B files and amends it into the developer's commit. |
+| **architecture model / `ci.model`** | The Structurizr DSL file `docs/architecture.generated.dsl` of a project's code: a container per top-level folder of class B, a component per code file (described by its first docstring or comment), imports as relationships (what the readers give). `ci.model` in `.claude/wf.json` is the command that makes it, `model.py` by default. `mount.sh` makes the first one; the hook regenerates it after the sync when a task changed class B files and amends it into the developer's commit. |
 | **minimal / full package** | Idea to ship the template in two sizes (pipeline only, or with UI and DSL). Not decided. |
 | **`agentForge.old`** | The earlier custom runtime, paused. Not part of this project. |

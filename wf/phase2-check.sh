@@ -1,6 +1,7 @@
 #!/bin/bash
-# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | autoreview | model | hookpar | jail | mount | project | all
+# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | autoreview | model | components | hookpar | jail | mount | project | all
 #   hook     the project's .claude/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real
+#   components  a project with two CI components on the forge: the hook per component, one CI job each, the job ci
 #   hookpar  two developer hooks at the same time on one repository
 #   jail     the bubblewrap jail around the quick check
 #   mount    mount.sh and apply.sh on local projects (no forge)
@@ -336,6 +337,52 @@ scenario_model() { # ci.model: after the rebase the hook runs it when a task cha
   cp "$keep" "$P/.claude/wf.json"; unset FORGE_APP FORGE_TASKS
 }
 
+# ---------------------------------------------------------------- components (a project with two CI components, on the forge)
+scenario_components() { # ci.components: the hook checks the components a task touches, CI runs one job per component, and the job ci keeps a red component from merging
+  local N=$W/comp app=wfcheck-comp tasks=wfcheck-comp-tasks APP=wfcheck-comp TASKS=wfcheck-comp-tasks P out rc a b c n n2 sha ctx m clone=$W/compclone c1 c2 c3 mk
+  for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
+  rm -rf "${N:?}"; mkdir -p "$N/svc-a" "$N/svc-b" "$N/docs" && git -C "$N" init -q -b main
+  for c in a b; do
+    printf 'x\n' >"$N/svc-$c/requirements.txt"; printf 'def f():\n    return "%s"\n' "$c" >"$N/svc-$c/m.py"
+    printf 'import unittest\n\nfrom m import f\n\n\nclass T(unittest.TestCase):\n    def test_f(self):\n        self.assertEqual(f(), "%s")\n' "$c" >"$N/svc-$c/test_m.py"
+  done
+  printf '# usage\n' >"$N/docs/usage.md"
+  "$WF_ROOT/wf/mount.sh" "$N" "$OWNER/$app" --model "" >/dev/null 2>&1   # two python components found; the job image and commands are the local ones (no pull), the quick check leaves a mark in the worktree
+  "$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["svc-a/**", "svc-b/**"] | .policy.follow = "never" | .ci.components |= map(.image = "localhost/wf-tools:dev" | .full = "python3 -m unittest discover" | .fast = ("touch ../.ran-" + (.name | sub("svc-"; "")) + " && python3 -m unittest discover")) | (.ci.components[] | select(.name == "svc-b") | .full) += " && test ! -e fail-b"' --local >/dev/null 2>&1
+  python3 "$WF_ROOT/wf/cfg.py" ci-file "$N" >"$N/.forgejo/workflows/ci.yml" && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "a project with two components"
+  out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?
+  [ $rc = 0 ] && [ "$(jq -r '.ci.components | length' "$N/.claude/wf.json")" = 2 ] || { fail K1 "components project on the forge" "rc=$rc $(oneline <<<"$out")"; return; }
+  P=$N; HOOK=$N/.claude/hooks/agent-done.sh; export FORGE_APP=$OWNER/$app FORGE_TASKS=$OWNER/$tasks
+  mk() { "$WF_ROOT/wf/task.sh" "$N" new probe --target "$1" 2>&1 | sed -n 's/^created task #\([0-9]*\).*/\1/p'; }   # TARGET: a task, its number
+  c1=$(mk svc-a); c2=$(mk docs); c3=$(mk svc-b)
+  a=$(mkwt k1); printf '\n\ndef g():\n    return "g"\n' >>"$a/svc-a/m.py"
+  hook developer "$a" "$c1" "feat: component a"; rc=$?; n=$(prn "feat: component a"); wait_merged "$n" 240; sha=$(pr_field "$n" .head.sha)
+  ctx=$(api wf-admin GET "$(R $app)/commits/$sha/statuses" | jq -r '[.[] | select(.status == "success") | .context] | unique | join(", ")')
+  [ $rc = 0 ] && [ -e "$a/.ran-a" ] && [ ! -e "$a/.ran-b" ] && [ "$(pr_field "$n" .merged)" = true ] && [ "$ctx" = "ci / ci (pull_request), ci / svc-a (pull_request), ci / svc-b (pull_request)" ] \
+    && pass K1 "a task that touches svc-a: the hook runs the quick check of svc-a only, in its folder and jailed; CI runs one job per component and the job ci; green, the forge merges" "#$n $ctx" || fail K1 "task in one component" "rc=$rc ran=$(ls -a "$a" | grep ran | oneline) merged=$(pr_field "$n" .merged) ctx=$ctx $(hout)"
+  b=$(mkwt k2); printf '\nprobe k2\n' >>"$b/docs/usage.md"
+  hook developer "$b" "$c2" "docs: component none"; rc=$?; n=$(prn "docs: component none"); wait_merged "$n" 240
+  [ $rc = 0 ] && [ ! -e "$b/.ran-a" ] && [ ! -e "$b/.ran-b" ] && [ "$(pr_field "$n" .merged)" = true ] \
+    && pass K2 "a task outside every component (docs): no quick check runs, the PR merges when CI is green" "#$n" || fail K2 "task outside the components" "rc=$rc ran=$(ls -a "$b" | grep ran | oneline) $(hout)"
+  c=$(mkwt k3); printf '\n\nclass Red(unittest.TestCase):\n    def test_red(self):\n        self.assertTrue(False)\n' >>"$c/svc-b/test_m.py"
+  hook developer "$c" "$c3" "feat: red b"; rc=$?
+  [ $rc = 2 ] && grep -q 'python3 -m unittest discover is failing (component svc-b)' "$W/herr" && [ -e "$c/.ran-b" ] && [ ! -e "$c/.ran-a" ] && [ "$(nprs "feat: red b")" = 0 ] \
+    && pass K3 "a red test in svc-b: the quick check of svc-b sends the developer back, naming the component, and nothing is pushed" || fail K3 "red component at the quick check" "rc=$rc $(hout)"
+  git_as bot-dev clone -q "$BASE/$OWNER/$app.git" "$clone" && git -C "$clone" config user.name bot-dev && git -C "$clone" config user.email "bot-dev@$EMAIL_DOMAIN" && git -C "$clone" checkout -q -b k/red \
+    && : >"$clone/svc-b/fail-b" && git -C "$clone" add -A && git -C "$clone" commit -qm "feat: red only in CI" && git_as bot-dev -C "$clone" push -q origin k/red 2>/dev/null   # passes the quick check (a unit test), fails the full check of svc-b
+  n2=$(api bot-dev POST "$(R $app)/pulls" '{"head":"k/red","base":"main","title":"feat: red only in CI","body":""}' | jq -r .number); sha=$(pr_field "$n2" .head.sha)
+  out=$(wait_ci "$app" "$sha" 240)
+  for _ in $(seq 40); do   # the job ci runs after the components: wait for its own status
+    api wf-admin GET "$(R $app)/commits/$sha/statuses" | jq -e 'any(.[]; (.context | startswith("ci / ci ")) and (.status == "failure" or .status == "success"))' >/dev/null && break; sleep 3
+  done
+  ctx=$(api wf-admin GET "$(R $app)/commits/$sha/statuses" | jq -r '[.[] | select(.context | test("ci / (ci|svc-a|svc-b) ")) | "\(.context | capture("ci / (?<j>[a-z-]+)").j)=\(.status)"] | unique | map(select(test("=(failure|success)$"))) | join(" ")')
+  m=$(merge_as bot-merge "$n2"); local log; log=$(cd "$N" && .claude/hooks/forge dev ci-log "$n2" 2>&1)
+  [ "$out" = failure ] && [ "${m%% *}" = 405 ] && [ "$(pr_field "$n2" .merged)" = false ] && grep -q '^ci=failure' <<<"${ctx// /$'\n'}" && grep -q '^svc-b=failure' <<<"${ctx// /$'\n'}" && grep -q '^svc-a=success' <<<"${ctx// /$'\n'}" \
+    && grep -q '== job svc-b' <<<"$log" && ! grep -q '== job svc-a' <<<"$log" \
+    && pass K4 "a PR that passes the quick check but fails the CI of svc-b: the job ci is red too and the forge refuses the merge; ci-log shows the log of svc-b only" "$ctx | $(cut -d' ' -f2- <<<"$m")" || fail K4 "red component in CI" "ci=$out merge=$m merged=$(pr_field "$n2" .merged) ctx=$ctx log=$(head -c 100 <<<"$log" | oneline)"
+  unset FORGE_APP FORGE_TASKS; for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
+}
+
 # ---------------------------------------------------------------- jail
 scenario_jail() {
   local P=$W/jproj a rc
@@ -423,6 +470,7 @@ scenario_mount() {
   mkdir -p "$G/src/web/sub" "$G/src/web/lib" "$G/scripts"; printf '/** Web entry. */\nimport { a } from "./sub/a";\nconst b = require("./lib");\n' >"$G/src/web/main.js"; printf '// The a part.\nexport const a = 1;\n' >"$G/src/web/sub/a.ts"
   printf 'export {};\n' >"$G/src/web/lib/index.js"; printf 'import "../main";\n' >"$G/src/web/main.test.js"; printf '// Package srv serves requests.\npackage srv\n' >"$G/src/srv.go"; printf '"""not code"""\n' >"$G/scripts/tool.py"
   printf 'x = 1\n' >"$G/src/wordtools/a_b.py"; mkdir -p "$G/src/wordtools/a" && printf 'x = 2\n' >"$G/src/wordtools/a/b.py"; printf 'from . import cli\nfrom wordtools.text import slugify\n' >"$G/src/wordtools/c.py"
+  "$WF_ROOT/wf/mount.sh" "$G" operator/sample-app >/dev/null 2>&1   # the readers of the languages that came with the fixtures (javascript, typescript, go)
   (cd "$G" && python3 .claude/hooks/model.py) && d1=$(md5sum <"$G/$gf") && (cd "$G" && python3 .claude/hooks/model.py) && d2=$(md5sum <"$G/$gf") && gk=$(cat "$G/$gf")
   [ "$d1" = "$d2" ] && python3 "$WF_ROOT/wf/dsl-check.py" "$G/$gf" \
     && grep -q 'm_src_wordtools_cli_py -> m_src_wordtools_text_py "imports"' <<<"$gk" && grep -q 'm_src_wordtools___main___py -> m_src_wordtools_cli_py "imports"' <<<"$gk" && grep -q 'm_src_wordtools_c_py -> m_src_wordtools_cli_py' <<<"$gk" && grep -q 'm_src_wordtools_c_py -> m_src_wordtools_text_py' <<<"$gk" && ! grep -q 'm_src_wordtools_c_py -> m_src_wordtools___init___py' <<<"$gk" \
@@ -434,6 +482,39 @@ scenario_mount() {
   rm -rf "$W/mnt3"; mkdir -p "$W/mnt3" && git -C "$W/mnt3" init -q && "$WF_ROOT/wf/mount.sh" "$W/mnt3" operator/m3 --model "" >/dev/null 2>&1
   [ $rc = 1 ] && grep -q 'duplicate identifier a' <<<"$out" && grep -q 'ghost is not defined' <<<"$out" && grep -q 'unbalanced braces' <<<"$out" && [ "$(jq -r '.ci.model' "$G/.claude/wf.json")" = "python3 .claude/hooks/model.py" ] && [ "$(jq -r '.ci.model // "none"' "$W/mnt3/.claude/wf.json")" = none ] \
     && pass M17 "dsl-check.py reports a duplicate identifier, an undefined endpoint and unbalanced braces; mount.sh writes ci.model by default and --model '' leaves it out" || fail M17 "dsl-check and ci.model at mount" "rc=$rc $(oneline <<<"$out")"
+  local CM=$W/cmono cw rv bad f rcb ok=1 co keep=$W/cm.keep
+  rm -rf "${CM:?}"; mkdir -p "$CM/api/tests" "$CM/web" "$CM/docs" "$CM/tests" && git -C "$CM" init -q -b main
+  printf 'flask\n' >"$CM/api/requirements.txt"; printf '{}\n' >"$CM/web/package.json"; : >"$CM/web/package-lock.json"; printf 'x\n' >"$CM/tests/requirements.txt"
+  out=$("$WF_ROOT/wf/mount.sh" "$CM" operator/cmono 2>&1); cw=$CM/.forgejo/workflows/ci.yml
+  rm -rf "${W:?}/cival"; mkdir -p "$W/cival" && cp "$cw" "$W/cival/ci.yml" && chmod -R a+rX "$W/cival"
+  podman run --rm -v "$W/cival:/work:Z" -w /work "$RUNNER_IMAGE" forgejo-runner validate --directory . >/dev/null 2>&1; rv=$?
+  mkdir -p "$W/cmono2/api" && git -C "$W/cmono2" init -q -b main && printf '{}\n' >"$W/cmono2/package.json" && printf 'x\n' >"$W/cmono2/api/requirements.txt" && "$WF_ROOT/wf/mount.sh" "$W/cmono2" operator/cmono2 >/dev/null 2>&1
+  [ "$(jq -c '[.ci.components[].name]' "$CM/.claude/wf.json")" = '["api","web"]' ] && [ "$(jq -r '.ci.components[0].image' "$CM/.claude/wf.json")" = docker.io/library/python:3.12 ] && [ "$(jq -r '.ci.components[1].fast' "$CM/.claude/wf.json")" = "npm test" ] \
+    && grep -qx '        working-directory: api' "$cw" && grep -qx '        working-directory: web' "$cw" && grep -qx '      image: docker.io/library/node:22' "$cw" && grep -qx '    needs: \[api, web\]' "$cw" && grep -qx '    if: ${{ always() }}' "$cw" \
+    && grep -qF 'test "${{ needs.api.result }}" = success && test "${{ needs.web.result }}" = success' "$cw" && grep -q 'detected CI components' <<<"$out" && ! grep -q WARNING <<<"$out" && [ $rv = 0 ] && cfg check "$CM" >/dev/null 2>&1 \
+    && ! jq -e '.ci.components' "$W/cmono2/.claude/wf.json" >/dev/null \
+    && pass M18 "mount.sh with no toolchain at the root but one in folders below: one CI component per folder (own image, own check, own job), the aggregate job ci runs always and tests every component (a skipped required job would count as a pass); tests/ and docs/ are not components; a toolchain at the root wins; forgejo-runner validates the file" || fail M18 "CI components at mount" "rv=$rv $(jq -c '.ci.components // "none"' "$CM/.claude/wf.json" | cut -c1-120) $(oneline <<<"$out")"
+  cp "$CM/.claude/wf.json" "$keep"
+  for f in '.ci.components[0].name = "ci"' '.ci.components[1].name = "api"' '.ci.components[1].name = "Web UI"' '.ci.components[1].path = "../web"' '.ci.components[0].image = ""'; do
+    "$WF_ROOT/wf/apply.sh" "$CM" "$f" --local >/dev/null 2>&1; rcb=$?; [ $rcb = 2 ] && cmp -s "$CM/.claude/wf.json" "$keep" || { ok=; bad+="$f rc=$rcb; "; }
+  done
+  "$WF_ROOT/wf/apply.sh" "$CM" '.ci.components[0].fast = "true"' --local >/dev/null 2>&1; co=$?
+  [ -n "$ok" ] && [ $co = 0 ] && [ "$(jq -r '.ci.components[0].fast' "$CM/.claude/wf.json")" = true ] \
+    && pass M19 "apply.sh refuses a component named ci (the required job), a duplicate or invalid name, a path outside the project and an empty image; a valid change is applied" || fail M19 "component rules" "${bad:-} co=$co"
+  local PK=$W/pk0 PKE=$W/pk-empty PKM=$W/pk-mixed pm
+  rm -rf "${PK:?}" "${PKE:?}" "${PKM:?}"; mkdir -p "$PKE" "$PK/src" "$PKM/src/ui" && git -C "$PK" init -q -b main && git -C "$PKM" init -q -b main
+  printf '{}\n' >"$PK/package.json"; printf '"""m"""\n' >"$PK/src/m.py"; printf '{}\n' >"$PKM/package.json"; printf 'x\n' >"$PKM/pyproject.toml"; printf '"""m"""\n' >"$PKM/src/m.py"; printf '// ui\nexport {};\n' >"$PKM/src/ui/a.ts"
+  out=$(WF_PACKS=$PKE "$WF_ROOT/wf/mount.sh" "$PK" operator/pk0 2>&1); pm=$("$WF_ROOT/wf/mount.sh" "$PKM" operator/pkm 2>&1)
+  [ "$(jq -r .ci.full "$PK/.claude/wf.json")" = "make ci" ] && ! grep -q detected <<<"$out" && [ ! -d "$PK/.claude/hooks/readers" ] && [ ! -e "$PK/docs/architecture.generated.dsl" ] \
+    && (cd "$PK" && python3 .claude/hooks/model.py) && [ ! -e "$PK/docs/architecture.generated.dsl" ] \
+    && [ "$(ls "$PKM/.claude/hooks/readers" | tr '\n' ' ')" = "node.py python.py " ] && [ "$(jq -r .ci.image "$PKM/.claude/wf.json")" = docker.io/library/node:22 ] && grep -q 'component "a.ts" "ui"' "$PKM/docs/architecture.generated.dsl" && grep -q 'component "m.py" "m"' "$PKM/docs/architecture.generated.dsl" \
+    && ! grep -rlEi 'package\.json|go\.mod|Cargo\.toml|pyproject|requirements\.txt|setup\.py|pytest|unittest|npm |golang|cargo' "$WF_ROOT"/wf/{mount,init,apply,upgrade,setup,lib}.sh "$WF_ROOT/wf/cfg.py" "$WF_ROOT/template/.claude" "$WF_ROOT/template/.forgejo" | grep -v __pycache__ | grep -q . \
+    && [ "$(ls "$WF_ROOT"/packs/*/detect.py "$WF_ROOT"/packs/*/reader.py | wc -l)" = 8 ] \
+    && pass M20 "language packs (packs/<name>/): the core names no language; with no pack mount.sh falls back to the defaults, writes no reader and the model writes nothing; with packs it copies the readers of the languages the project has files in (node before python when both markers are at the root) and the model reads them" || fail M20 "language packs" "$(oneline <<<"$out") | $(ls "$PKM/.claude/hooks/readers" 2>&1 | tr '\n' ' ') $(grep -rlEi 'package\.json|go\.mod|pyproject|pytest|unittest|npm ' "$WF_ROOT"/wf/{mount,init,apply,upgrade,setup,lib}.sh "$WF_ROOT/wf/cfg.py" "$WF_ROOT/template/.claude" 2>/dev/null | head -3 | oneline)"
+  local BG=$W/bytecode; rm -rf "${BG:?}"; mkdir -p "$BG/src" && printf '"""m"""\n' >"$BG/src/m.py" && git -C "$BG" init -q -b main && "$WF_ROOT/wf/mount.sh" "$BG" operator/bg >/dev/null 2>&1   # no __pycache__ in its .gitignore
+  git -C "$BG" add -A && git -C "$BG" -c user.name=t -c user.email=t@x commit -qm base
+  env -u PYTHONDONTWRITEBYTECODE "$WF_ROOT/template/.claude/hooks/jail.sh" "$BG" sh -c 'python3 .claude/hooks/model.py' >/dev/null 2>&1
+  [ -z "$(git -C "$BG" status --porcelain --untracked-files=all | grep -E '__pycache__|\.pyc')" ] && pass M21 "model.py leaves no bytecode in the worktree (the hook would take it for a write outside the agents' zone), whatever the environment" || fail M21 "bytecode from the model" "$(git -C "$BG" status --porcelain --untracked-files=all | head -3 | oneline)"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)
@@ -520,11 +601,12 @@ case $GROUP in
   hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; };;
   autoreview) setup_scratch && scenario_autoreview;;
   model) setup_scratch && scenario_model;;
+  components) scenario_components;;
   hookpar) setup_scratch && scenario_hookpar;;
   mount) scenario_mount;;
   project) scenario_project;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; scenario_hookpar; }; scenario_mount; scenario_project;;
-  *) echo "usage: phase2-check.sh hook|autoreview|hookpar|jail|mount|project|all" >&2; exit 2;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; scenario_hookpar; }; scenario_mount; scenario_project; scenario_components;;
+  *) echo "usage: phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch
 print_table

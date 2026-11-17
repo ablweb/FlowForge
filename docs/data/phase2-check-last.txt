@@ -1,4 +1,4 @@
-# phase2-check, model-free groups (hook, autoreview, model, hookpar, jail, mount, project), 2026-11-14.
+# phase2-check, groups hook, autoreview, model, hookpar, jail, mount, project, components (all), 2026-11-14; K4 from the rerun of its group after a wait in the check was fixed.
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
@@ -40,7 +40,7 @@ H30   PASS  the project's formatter runs on the changed files before the check: 
 H36   PASS  a role with its own zone (tester: class A): a change to the code under t 
 H37   PASS  the same role changing class A files only: the pipeline ships them like  
 H38   PASS  the report stage ships nothing and says nothing (its final message is th 
-H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- b85a8d5
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 86433e8
 H39   PASS  a class A PR of a task labelled review:agent: the hook asks bot-review,  #11
 H40   PASS  the reviewer's approval releases it and the forge merges                 bot-review:APPROVED
 H41   PASS  review:operator: the hook asks the operator, the merge waits, approve.sh PR #12 approved by the operator, merged 
@@ -48,7 +48,7 @@ H42   PASS  both labels: after the reviewer's approval the PR still waits for th
 H43   PASS  the hook's word is posted to the webhook URL in notify-url of the state  [operator/envcheck-app] pipeline not started: the developer's prompt names no ta
 H44   PASS  the same word is mailed to the address in notify-mail (SMTP through curl to operator@wf.invalid via the local Mailpit
 H45   PASS  notify.sh: sets both channels (mode 600), shows them without the secrets discord: set email: set discord: http://127.0.0.1:9/... email: to a@b.c,d@e.f via smtp://l
-H46   PASS  review:agent: the hook starts the reviewer as an independent session (th #14: PR #14 (task 91): review APPROVED on #14 at 96568bc. Merged.
+H46   PASS  review:agent: the hook starts the reviewer as an independent session (th #14: PR #14 (task 91): review APPROVED on #14 at 5015819. Merged.
 H47   PASS  request-changes by the independent reviewer: its comments are the operat #15
 H48   PASS  an independent reviewer that fails (no answer): the word falls back to t the pipeline's reviewer of task 93 could not review: its session ended with an error (). S
 H49   PASS  a task that adds a module: the hook runs ci.model after the rebase and t #17
@@ -72,6 +72,10 @@ M14   PASS  roles are mapped to stages in wf.json: the environment text follows 
 M15   PASS  mount.sh recognises the toolchain from a marker file (node, go, python;  
 M16   PASS  model.py: one container per top-level folder of class B, one component p 
 M17   PASS  dsl-check.py reports a duplicate identifier, an undefined endpoint and u 
+M18   PASS  mount.sh with no toolchain at the root but one in folders below: one CI  
+M19   PASS  apply.sh refuses a component named ci (the required job), a duplicate or 
+M20   PASS  language packs (packs/<name>/): the core names no language; with no pack 
+M21   PASS  model.py leaves no bytecode in the worktree (the hook would take it for  
 P01   PASS  setup.sh puts a mounted project on the forge: its history on main, bots, wfcheck-proj, wfcheck-proj-tasks
 P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
@@ -80,4 +84,9 @@ P05   PASS  waive.sh: the operator waives the review request of a class B PR, th
 P07   PASS  task.sh labels a class B task by the operator policy (follow: always      strict | non-trivial | never; review: risk | both), a class A task never; apply.sh refuses an unknown policy value|review:agent | review:agent |  |  | review:agent | review:operator | review:agent,review:operator |  | 
 P06   PASS  status.sh shows the stack, the project's roles, its open tasks and pull  
 P08   PASS  init.sh mounts, commits only the mounted files (the user's other changes wfcheck-init
-0 checks failed, 79 rows total, 1482s
+K1    PASS  a task that touches svc-a: the hook runs the quick check of svc-a only,  #1 ci / ci (pull_request), ci / svc-a (pull_request), ci / svc-b (pull_request)
+K2    PASS  a task outside every component (docs): no quick check runs, the PR merge #2
+K3    PASS  a red test in svc-b: the quick check of svc-b sends the developer back,  
+K4    PASS  a PR that passes the quick check but fails the CI of svc-b: the job ci i ci=failure svc-a=success svc-b=failure | Not all required status checks successful 
+
+0 checks failed, 87 rows total, 699s

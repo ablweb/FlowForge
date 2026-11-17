@@ -2,12 +2,16 @@
 """Read wf/wf.yml, and a project's .claude/wf.json, for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | classify [path...]
-       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL]]    the first .claude/wf.json of a project, from the defaults
-       | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | check PROJECT_DIR
+       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON]]]    the first .claude/wf.json of a project, from the defaults
+       | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | ci-file PROJECT_DIR | check PROJECT_DIR
+       | toolchain DIR | readers DIR      the language pack of a folder (name|full|fast|image), the packs whose reader reads a language of the project
 Without PROJECT_DIR the renders use the defaults of wf.yml (risk, agents); with it, the project's own .claude/wf.json.
 """
+import importlib.util
 import json
+import os
 import pathlib
+import re
 import sys
 
 import yaml
@@ -15,6 +19,8 @@ import yaml
 HERE = pathlib.Path(__file__).resolve().parent
 CFG = yaml.safe_load((HERE / "wf.yml").read_text())
 TEMPLATE = HERE.parent / "template"
+PACKS = pathlib.Path(os.environ.get("WF_PACKS") or HERE.parent / "packs")   # the language packs (packs/<name>/detect.py, reader.py): the optional part; nothing outside it names a language
+sys.dont_write_bytecode = True
 HOOKS = TEMPLATE / ".claude" / "hooks"   # the template's pipeline scripts; paths.py classifies for both
 sys.path.insert(0, str(HOOKS))
 from paths import glob_to_regex  # noqa: E402
@@ -28,14 +34,81 @@ def project(directory=None):
     return {"risk": CFG["risk"], "agents": CFG["agents"]}
 
 
-def project_config(app, tasks, image, full, fast, fmt="", model=""):
+def project_config(app, tasks, image, full, fast, fmt="", model="", components=""):
     """A project's first .claude/wf.json: forge address and repositories, its CI, and the default risk and agent classes. The
-    project owns it from then on (wf/apply.sh changes it). No secret, no machine path."""
+    project owns it from then on (wf/apply.sh changes it). No secret, no machine path. COMPONENTS is a JSON list of {name, path, image,
+    full, fast[, format]}: the project's CI per folder (see ci_components)."""
     f = CFG["forgejo"]
     return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
-                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model else {})},
+                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model else {}),
+                                                          **({"components": json.loads(components)} if components else {})},
                        "risk": CFG["risk"], "policy": CFG["policy"],
                        "agents": {"classes": CFG["agents"]["classes"], "roles": CFG["agents"]["roles"]}}, indent=2)
+
+
+def packs():
+    """The installed language packs, by name: modules with MARKERS (the files that show the language), IMAGE and commands(dir) -> (full, fast)."""
+    found = []
+    for f in sorted(PACKS.glob("*/detect.py")):
+        spec = importlib.util.spec_from_file_location("wf_pack_" + f.parent.name, f)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.NAME = f.parent.name
+        found.append(mod)
+    return found
+
+
+def toolchain(directory):
+    """The first pack (by name) whose marker file is in the folder, as name|full|fast|image; nothing when none."""
+    d = pathlib.Path(directory)
+    for m in packs():
+        if any((d / x).is_file() for x in m.MARKERS):
+            full, fast = m.commands(d)
+            return f"{m.NAME}|{full}|{fast}|{m.IMAGE}"
+    return ""
+
+
+def readers(directory):
+    """The names of the packs whose model reader (packs/<name>/reader.py) reads a language the project has files in (tests and all: a reader is cheap)."""
+    mods = {}
+    for m in packs():
+        f = PACKS / m.NAME / "reader.py"
+        if f.is_file():
+            spec = importlib.util.spec_from_file_location("wf_reader_" + m.NAME, f)
+            mods[m.NAME] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mods[m.NAME])
+    skip = {x for r in mods.values() for x in r.SKIP}
+    exts = {}
+    for d, dirs, files in os.walk(directory):
+        dirs[:] = [x for x in dirs if not x.startswith(".") and x not in skip]
+        exts.update(dict.fromkeys(pathlib.Path(f).suffix for f in files))
+    return [name for name, r in mods.items() if set(r.LANG) & set(exts)]
+
+
+def ci_components(p):
+    """The project's CI units as [{name, path, image, full, fast, format}]: ci.components of .claude/wf.json, each taking what it does not
+    set from ci itself; a project without the list has one unit, named ci, at the root."""
+    ci = p.get("ci") or {}
+    units = ci.get("components") or [{"name": "ci", "path": "."}]
+    return [{"format": "", **{k: ci.get(k, "") for k in ("image", "full", "fast")}, **u} for u in units]
+
+
+def ci_file(p):
+    """The CI file of a project, from the template: one job when the project has no components; else one job per component, in its
+    own image and folder, and the job `ci` (the status the forge requires) that needs them all. A skipped required job counts as a pass on the forge
+    (measured: a red component then merged), so `ci` runs always and tests the result of every component."""
+    head, _, job = (TEMPLATE / ".forgejo" / "workflows" / "ci.yml").read_text().partition("jobs:\n  ci:\n")
+    ci = p["ci"]
+    if not ci.get("components"):
+        return head + "jobs:\n  ci:\n" + job.replace("@IMAGE@", ci["image"], 1).replace("@CI@", ci["full"], 1)
+    units = ci_components(p)
+    jobs = ""
+    for u in units:
+        run = "      - run: " + json.dumps(u["full"]) + ("" if u["path"] == "." else "\n        working-directory: " + u["path"])
+        jobs += f"  {u['name']}:\n" + job.replace("@IMAGE@", u["image"], 1).replace("      - run: @CI@", run, 1)
+    ok = " && ".join(f'test "${{{{ needs.{u["name"]}.result }}}}" = success' for u in units)
+    return (head + "jobs:\n" + jobs + f"  ci:\n    needs: [{', '.join(u['name'] for u in units)}]\n    if: ${{{{ always() }}}}\n    runs-on: docker\n"
+            f"    container:\n      image: {ci['image']}\n    steps:\n      - run: {ok}\n")
 
 
 STAGES = ("implement", "review", "report")
@@ -96,6 +169,20 @@ def check(p, directory=None):
                 errors.append(f"role {name} serves implement but has neither Edit nor Write: it would ship nothing")
             if stage in ("review", "report") and edits:
                 errors.append(f"role {name} serves {stage} but can edit files: nothing it changes would be shipped")
+    comps = (p.get("ci") or {}).get("components") or []
+    if not isinstance(comps, list) or not all(isinstance(u, dict) for u in comps):
+        errors.append("ci.components must be a list of {name, path, image, full, fast}")
+    else:
+        seen = set()
+        for u, m in zip(comps, ci_components(p) if comps else []):
+            name, path = u.get("name"), u.get("path")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) or name == "ci" or name in seen:
+                errors.append(f"ci.components: name {name!r} must be lowercase letters, digits, - or _, unique, and not 'ci' (the job the forge requires)")
+            seen.add(name)
+            if not isinstance(path, str) or not re.fullmatch(r"\.|[A-Za-z0-9_][A-Za-z0-9._/-]*", path) or ".." in path.split("/"):
+                errors.append(f"ci.components {name}: path must be a folder of the project (letters, digits, . _ - /)")
+            if not all(isinstance(m[k], str) and m[k] for k in ("image", "full", "fast")):
+                errors.append(f"ci.components {name}: image, full and fast must be set (here or in ci)")
     if not errors:
         try:
             class_c_paths(p)
@@ -200,11 +287,17 @@ def main(argv):
     elif cmd == "classify":
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
-        print(project_config(*argv[2:9]))
+        print(project_config(*argv[2:10]))
     elif cmd == "codeowners":
         print(codeowners(project(arg)))
     elif cmd == "protected":
         print(protected(project(arg)))
+    elif cmd == "toolchain":
+        print(toolchain(arg))
+    elif cmd == "readers":
+        print("\n".join(readers(arg)))
+    elif cmd == "ci-file":
+        sys.stdout.write(ci_file(project(arg)))
     elif cmd == "claude-project":
         print(claude_project(project(arg)))
     elif cmd == "check":

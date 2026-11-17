@@ -9,6 +9,7 @@ PORT=$(cfg get forgejo.port)
 BASE=http://localhost:$PORT
 EMAIL_DOMAIN=$(cfg get forgejo.email_domain)
 HOOKS=$WF_ROOT/template/.claude/hooks   # the template's pipeline scripts: agent-done.sh, forge, jail.sh (a project runs its own copy)
+PACKS=${WF_PACKS:-$WF_ROOT/packs}   # the language packs, the optional part (cfg.py reads the same variable)
 
 wait_for() { local n=$1; shift; while [ "$n" -gt 0 ]; do "$@" >/dev/null 2>&1 && return 0; n=$((n - 1)); sleep 1; done; return 1; }
 rand_hex() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }

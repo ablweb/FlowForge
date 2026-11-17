@@ -46,8 +46,10 @@ pr_show() { local pr sha; num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1"
 ci_log() { local sha run j; num "${1:-}"; sha=$(head_of "$1") || exit 1
   run=$(api "$U" GET "/repos/$APP/actions/runs?limit=50" | jq -r --arg s "$sha" '[.workflow_runs[] | select(.commit_sha == $s and .event == "pull_request")] | max_by(.id) | .id // empty') || exit 1
   [ -n "$run" ] || die "no CI run for ${sha:0:7} yet"
-  for j in $(api "$U" GET "/repos/$APP/actions/runs/$run/jobs" | jq -r '.[].id'); do
-    [ "$(api_raw "$U" GET "/repos/$APP/actions/jobs/$j/logs")" = 200 ] && sed 's/^[0-9T:.Z-]* //' "$BODY" | tail -n 80; done; }
+  # the jobs that did not pass; the job `ci` of a project with components only totals the others, so it is shown when it is the only one
+  for j in $(api "$U" GET "/repos/$APP/actions/runs/$run/jobs" | jq -r '(map(select(.status != "success" and .status != "skipped")) | (map(select(.name != "ci")) as $c | if ($c | length) > 0 then $c else . end)) as $f | (if ($f | length) > 0 then $f else . end) | .[] | "\(.id):\(.name)"'); do
+    [ "${j#*:}" = ci ] || echo "== job ${j#*:}"
+    [ "$(api_raw "$U" GET "/repos/$APP/actions/jobs/${j%%:*}/logs")" = 200 ] && sed 's/^[0-9T:.Z-]* //' "$BODY" | tail -n 80; done; }
 review() { # EVENT N SHA [-]: the body from stdin with "-"
   local cur b=; num "$2"; [[ ${3:-} =~ ^[0-9a-f]{40}$ ]] || die "give the full head SHA that you reviewed"
   [ "${4:-}" != - ] || b=$(cat)

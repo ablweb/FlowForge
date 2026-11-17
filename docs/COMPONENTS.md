@@ -29,12 +29,13 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Group | File | Role |
 |---|---|---|
 | Config | `wf.yml` | ports, images, accounts and scopes; defaults a project starts from (risk classes, agent classes and roles, CI); the forge rules of the two repositories; the sample |
-| | `cfg.py` | reads `wf.yml` and a project's `.claude/wf.json`; writes the first `wf.json`; renders `settings.json`, `CODEOWNERS`, the protected-file patterns; checks rules |
+| | `cfg.py` | reads `wf.yml` and a project's `.claude/wf.json`; writes the first `wf.json`; renders `settings.json`, `CODEOWNERS`, the CI file (one job per CI component) and the protected-file patterns; finds the language pack of a folder and the readers of a project; checks rules |
+| | `packs/<name>/` | a language pack (node, go, rust, python): `detect.py` (marker files, job image, test commands) and `reader.py` (what the architecture model reads); the only place that names a language |
 | | `lib.sh` | helpers of the stack scripts, on top of the template's `lib.sh` |
 | Stack | `forgejo.sh` | `up`, `down`, `status`, `reset`, `gc`; `api` and `git` helpers |
 | | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `wf.yml` (idempotent); the six benchmark tasks |
 | Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
-| | `mount.sh` | gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, else from the defaults), the CI file, `settings.json`, `CODEOWNERS`; nothing is overwritten |
+| | `mount.sh` | gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
 | | `upgrade.sh` | reports the template files that differ from `template/`; `--apply` replaces and lands them through `apply.sh` |
@@ -44,12 +45,12 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `waive.sh` | an exception: the operator drops a PR's pending review request, then wakes the pipeline: updates a branch that fell behind, merges now if CI is green, else schedules the merge again |
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
-| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 9 minutes; `quick`: 16 rows, 8 s) |
+| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
 | | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (79 rows, about 25 minutes) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (87 rows, about 12 minutes) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 34 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 16 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 
@@ -66,7 +67,8 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | `.claude/hooks/before-agent.sh` | `PreToolUse` on Agent, timeout 60 s: the forge's `main` into the checkout before a worktree is cut |
 | `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`: `sync`, `push`, `pr-open`, `review-request`, `task-labels`, `automerge`, `update-branch`, `approve`, …). Called by the hook; the operator may read with it (`task-show`, `ci-log`, `pr-show`) |
 | `.claude/hooks/jail.sh` | bubblewrap around the quick check, the formatter and the architecture model |
-| `.claude/hooks/model.py` | `ci.model` by default: the architecture model of the code (`docs/architecture.generated.dsl`), deterministic, from the class B files |
+| `.claude/hooks/model.py` | `ci.model` by default: the architecture model of the code (`docs/architecture.generated.dsl`), deterministic, from the class B files, in the languages of its readers |
+| `.claude/hooks/readers/` | the readers `mount.sh` copied from the language packs, one per language of the project |
 | `.claude/hooks/lib.sh`, `paths.py` | token handling, API and git helpers, `notify` (sends the hook's word to the webhook and the email of the state folder); the risk class of a path |
 | `.claude/wf.json` | the project's rules (class C, changed by `apply.sh`): forge address, repositories, CI (`image`, `full`, `fast`, `format`), risk classes with their `approver`, `policy` (`follow`, `review`), `agents.classes`, `agents.roles`. No secret, no machine path |
 | `CLAUDE.md`, `CODEOWNERS`, `.forgejo/workflows/ci.yml` | the project's facts (a skeleton; nothing tooling enforces, no access rules); generated from the risk classes; the CI file (rendered once at mount, checks out with `git` and the job token, no action download) |

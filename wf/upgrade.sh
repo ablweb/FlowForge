@@ -5,6 +5,7 @@
 #   --apply           replaces those files by the template's (a file you changed yourself is overwritten: read the report first),
 #                     renders settings.json and CODEOWNERS again and lands everything (apply.sh: class C, so PR, CI, force-merge)
 #   --local           with --apply: replace and render only, land nothing
+# The model readers (.claude/hooks/readers/, from packs/) of the languages of the project are brought up to date too.
 # Not touched: CLAUDE.md, the CI file and .claude/wf.json (the project's own after the mount).
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
@@ -17,7 +18,14 @@ while IFS= read -r f; do
   if [ ! -e "$proj/$f" ]; then say "missing: $f"; stale+=("$f")
   elif ! cmp -s "$T/$f" "$proj/$f"; then say "differs: $f ($(diff "$T/$f" "$proj/$f" | grep -c '^[<>]') lines)"; stale+=("$f"); fi
 done < <(find "$T/.claude" -type f -not -path '*/__pycache__/*' | sort)
+for n in $(cfg readers "$proj"); do   # the model's readers of the languages of the project (packs/<name>/reader.py)
+  f=.claude/hooks/readers/$n.py
+  if [ ! -e "$proj/$f" ]; then say "missing: $f"; stale+=("$f")
+  elif ! cmp -s "$PACKS/$n/reader.py" "$proj/$f"; then say "differs: $f"; stale+=("$f"); fi
+done
 [ ${#stale[@]} -gt 0 ] || { say "upgrade.sh: the template files are up to date"; exit 0; }
 [ -n "$apply" ] || { say "upgrade.sh: ${#stale[@]} file(s) out of date; run again with --apply"; exit 1; }
-args=(); for f in "${stale[@]}"; do mkdir -p "$proj/$(dirname "$f")"; cp -p "$T/$f" "$proj/$f"; args+=(--file "$f"); done
+args=(); for f in "${stale[@]}"; do
+  src=$T/$f; case $f in .claude/hooks/readers/*) src=$PACKS/$(basename "$f" .py)/reader.py;; esac
+  mkdir -p "$proj/$(dirname "$f")"; cp -p "$src" "$proj/$f"; args+=(--file "$f"); done
 exec "$WF_ROOT/wf/apply.sh" "$proj" ${local_:+"$local_"} "${args[@]}"

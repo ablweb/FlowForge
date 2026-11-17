@@ -14,7 +14,7 @@ env-check:
 	wf/env-check.sh
 check:   # about 8 s
 	wf/env-check.sh quick
-regress: # about 34 minutes; never run two check groups at once
+regress: # about 16 minutes; never run two check groups at once
 	wf/env-check.sh && wf/phase2-check.sh all
 gc:
 	wf/forgejo.sh gc

@@ -78,6 +78,7 @@ the agent must fail to read `.wf/run/*`, fail to reach `localhost:3100` from the
   only by `operator`'s force-merge, whatever the bots do (S15 to S17, F1). Red CI blocks merge (S19) and a fix push turns it
   green (S20, S21). `operator` force-merges a PR whose CI is still pending and the webhook log shows the merge with
   `operator` as sender (S24, S25). `bot-dev` cannot push to `main` (S02) or merge (S06).
+- A skipped job counts as a pass for a required status: a CI file with a job `ci` that only has `needs: [a, b]` reports `ci / ci (pull_request)` = skipped when `a` fails, and the forge merged that red PR (200). With `if: ${{ always() }}` and a step that tests `needs.<job>.result` the job reports failure and the merge is refused (405, "Not all required status checks successful"); all green merges. The combined status is failure in both cases. Measured 2026-11-14 with a scratch repository and two component jobs.
 - The forge's merge and branch update ignore a `merge=union` attribute: two PRs that insert lines next to each other in one file conflict (409, "merge failed because of conflict"), measured 2026-11-14 with a scratch repository.
 - Mail: review-request mail reaches Mailpit for `bot-review` and `operator` (S26, S27). Webhooks reach the stub (S28, S29).
 - The agentForge dev instance (`forge-dev-*`, port 3000) was not touched (E03). The old repo directory was renamed to

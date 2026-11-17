@@ -4,7 +4,8 @@
 # Claude Code reports, the task number N comes from the operator's prompt ("Task #N"), the agent's answer from its last message.
 #   implement  formats the changed files (ci.format, jailed) and commits the worktree's changes on agent/t<N> -> rebase onto the forge's main -> the architecture
 #              model (ci.model, jailed, when the change touches class B; what it writes joins the commit) -> the jailed quick check (ci.fast of
-#              .claude/wf.json, e.g. make ci-fast) -> push ->
+#              .claude/wf.json, e.g. make ci-fast; with ci.components, the formatter and the quick check of each component whose folder the
+#              change touches, in that folder) -> push ->
 #              PR (first round) with the merge scheduled -> wait for CI (at most 4 minutes, while the agent's context is still
 #              cached). Whatever is wrong, a red CI included, goes back to the developer as feedback (exit 2); after 5 rounds the
 #              hook gives up. A PR that needs a review gets a review packet: .claude/wf/review/t<N>.md, the forge's diff and the
@@ -62,6 +63,10 @@ needs_review() { # PR: a changed file is in a class with an approver (.claude/wf
   local cls; cls=$(jq -r '.risk | to_entries[] | select(.value.approver) | .key' "$HERE/../wf.json" | tr '\n' '|')
   "$FORGE" review pr-show "$1" | grep '^files:' | grep -qE " (${cls%|}):"; }
 changed() { git status --porcelain -z --untracked-files=all --no-renames | while IFS= read -r -d '' e; do printf '%s\n' "${e:3}"; done; }
+ci_rows() { # one line per CI unit (ci.components of .claude/wf.json; a project without them has one, named ci, at the root): name, path, format, fast, separated by \x1f
+  jq -r '.ci as $c | ($c.components // [{name: "ci", path: "."}])[] | [.name, .path, (.format // $c.format // ""), (.fast // $c.fast // "make ci-fast")] | join("\u001f")' "$HERE/../wf.json"; }
+under() { # PATH: stdin's files that are in the folder PATH, relative to it (all of them for "."); a component's files
+  local f; while IFS= read -r f; do if [ "$1" = . ]; then printf '%s\n' "$f"; elif [ "${f#"$1"/}" != "$f" ]; then printf '%s\n' "${f#"$1"/}"; fi; done; }
 
 reapply() { # main moved and the branch conflicts with it: put the change on main's files, conflict markers included, for the developer
   local base; base=$(git merge-base HEAD refs/wf/main) && git diff --binary "$base" HEAD >"$ST/$key.patch" || tell "pipeline stopped: cannot rebase agent/t$n"
@@ -88,11 +93,11 @@ implement() {
     bad=$(changed | while IFS= read -r f; do [ -f "$f" ] && grep -qE '^(<<<<<<<|>>>>>>>)( |$)' "$f" && printf '%s ' "$f"; done)
     [ -z "$bad" ] || strike "Conflict markers are left in: $bad. Resolve them and finish again."
     subj=$(printf '%s\n' "$last" | sed -e 's/^[[:space:]>*#`-]*//' -e 's/[[:space:]`*]*$//' | grep -m1 . | cut -c1-72)   # the first line of the final message
-    fmt=$(wfcfg '.ci.format // empty')   # the project's formatter (ci.format of .claude/wf.json) on the files the developer changed, jailed: style never reaches the check
-    if [ -n "$fmt" ]; then
-      mapfile -t files < <(changed | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done)
-      [ ${#files[@]} -eq 0 ] || "$HERE/jail.sh" "$top" sh -c "$fmt" fmt "${files[@]}" >/dev/null 2>&1 || true   # a failing formatter is the quick check's to report
-    fi
+    while IFS=$'\x1f' read -r _ path fmt _; do   # the project's formatter (ci.format of .claude/wf.json, or its component's) on the files the developer changed in that folder, jailed: style never reaches the check
+      [ -n "$fmt" ] || continue
+      mapfile -t files < <(changed | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done | under "$path")
+      [ ${#files[@]} -eq 0 ] || "$HERE/jail.sh" "$top" sh -c "cd '$path' && $fmt" fmt "${files[@]}" >/dev/null 2>&1 </dev/null || true   # a failing formatter is the quick check's to report
+    done < <(ci_rows)
     if [ "$cur" != "$b" ]; then
       git show-ref -q --verify "refs/heads/$b" && tell "pipeline not started: branch $b already exists (is another developer on task $n?)"
       git switch -q -c "$b" || tell "pipeline not started: cannot create $b in $top"
@@ -118,9 +123,13 @@ implement() {
     fi
   fi
   # hooks run outside any sandbox and the quick check runs code the agent wrote: jail it (read-only root, no network, no home)
-  fast=$(wfcfg .ci.fast); fast=${fast:-make ci-fast}
-  out=$("$HERE/jail.sh" "$top" sh -c "$fast" 2>&1) || strike "$fast is failing, fix the files and finish again:
+  # (with components, the quick check of each one whose folder the change touches; a change outside every component has nothing to check here, the CI runs them all)
+  touched=$(git diff --name-only "$(git merge-base HEAD refs/wf/main)" HEAD)
+  while IFS=$'\x1f' read -r name path _ fast; do
+    [ -n "$(under "$path" <<<"$touched")" ] || continue
+    out=$("$HERE/jail.sh" "$top" sh -c "cd '$path' && $fast" 2>&1 </dev/null) || strike "$fast is failing$([ "$name" = ci ] || echo " (component $name)"), fix the files and finish again:
 $(tail -n 30 <<<"$out")"
+  done < <(ci_rows)
   labels=$("$FORGE" dev task-labels "$n") || tell "pipeline stopped (task $n): cannot read the task's labels"   # review:agent, review:operator: the operator's policy asks for a review
   rv_agent=; rv_op=; grep -qx 'review:agent' <<<"$labels" && rv_agent=1; grep -qx 'review:operator' <<<"$labels" && rv_op=1
   out=$("$FORGE" dev push --force-with-lease 2>&1) || tell "pipeline stopped (task $n): push refused: $out"

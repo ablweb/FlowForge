@@ -2,7 +2,7 @@
 
 A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 79 rows, about 25 minutes; `wf/env-check.sh`: 76 rows, about 9 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 87 rows, about 12 minutes; `wf/env-check.sh`: 76 rows, about 9 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -26,7 +26,7 @@ make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 (SMTP :1025) and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (8 s)
-make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 34 minutes)
+make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 16 minutes)
 make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
@@ -44,9 +44,13 @@ git -C PROJECT_DIR add -A && git -C PROJECT_DIR commit -m "chore: mount the work
 wf/setup.sh PROJECT_DIR      # the forge side: operator/my-app (its history on main) and operator/my-app-tasks, with the rules
 ```
 
-`--image`, `--ci` and `--fast` default to the project's toolchain: a `make ci` target keeps `make ci` and `make ci-fast` and the default job image; otherwise a marker file picks node (`package.json`), go (`go.mod`), rust (`Cargo.toml`) or python (`pyproject.toml`, `setup.py`, `requirements.txt`) with its job image (`ci.toolchain_images` in `wf/wf.yml`) and test commands, and `mount.sh` says what it chose. The quick check runs in the jail without network, so it must pass in the checkout with no download; change it with `wf/apply.sh` otherwise.
+`--image`, `--ci` and `--fast` default to the project's toolchain: a `make ci` target keeps `make ci` and `make ci-fast` and the default job image; otherwise the marker file of a language pack picks the job image and test commands (`packs/node`, `go`, `rust` and `python` ship; the first by name wins when a folder has two markers), and `mount.sh` says what it chose. The quick check runs in the jail without network, so it must pass in the checkout with no download; change it with `wf/apply.sh` otherwise.
 
-`mount.sh` also writes `docs/architecture.generated.dsl`, a Structurizr C4 model of the code (the class B files: a container per top-level folder, a component per file, imports as relationships for python and javascript/typescript), and the hook keeps it current: when a task changes class B files it regenerates the model after the rebase and amends it into the developer's commit. `--model COMMAND` replaces the generator, `--model ""` turns it off (`wf/apply.sh '.ci.model = "..."'` later). A project mounted earlier opts in with `wf/upgrade.sh PROJECT_DIR --apply` and `wf/apply.sh PROJECT_DIR '.ci.model = "python3 .claude/hooks/model.py"'`; its first class B task creates the model, so let that one merge before parallel class B tasks start (two tasks that both add the file conflict).
+`mount.sh` also writes `docs/architecture.generated.dsl`, a Structurizr C4 model of the code (the class B files: a container per top-level folder, a component per file, imports as relationships where the language's reader has them: python, javascript and typescript do), and the hook keeps it current: when a task changes class B files it regenerates the model after the rebase and amends it into the developer's commit. `--model COMMAND` replaces the generator, `--model ""` turns it off (`wf/apply.sh '.ci.model = "..."'` later). A project mounted earlier opts in with `wf/upgrade.sh PROJECT_DIR --apply` and `wf/apply.sh PROJECT_DIR '.ci.model = "python3 .claude/hooks/model.py"'`; its first class B task creates the model, so let that one merge before parallel class B tasks start (two tasks that both add the file conflict).
+
+A project with no toolchain at its root but one in folders below it (`api/` and `web/`, each with its own marker file) gets one CI component per folder in `ci.components` of `.claude/wf.json`: its own image, full check and quick check, one CI job each, and the job `ci` (the status the forge requires) that runs always and passes only when every component passed. The hook runs the formatter and the quick check of the components a task touches, in their folders. A toolchain at the root wins over folders below it; change a project's components with `wf/apply.sh`, and land the CI file again with `wf/land.sh` (it is written once).
+
+The core of wf names no language. The markers, job images, test commands and the architecture model's readers of node, go, rust and python are language packs in `packs/` (`detect.py` and `reader.py` each); `mount.sh` copies the readers of the languages a project has files in to `.claude/hooks/readers/`, and with no pack installed it falls back to the defaults of `wf/wf.yml` and the model writes nothing. `WF_PACKS` points `mount.sh` at another folder of packs.
 
 - Open the project in the Claude Code app and hand tasks to the agents: `Task #N: <title>. <body>` to the developer,
   `Review task #N.` to the reviewer (the pipeline starts the reviewer itself; a role with `start: operator` leaves it to you). The tasks are issues of the tasks repository: `wf/task.sh PROJECT_DIR new TITLE --target PATH... [--body TEXT]`

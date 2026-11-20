@@ -28,7 +28,7 @@ if [ -n "$changed" ]; then
   for f in "${files[@]}"; do   # the checkout follows main: what was landed comes back with the pull (a new file is removed first)
     if git -C "$proj" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then git -C "$proj" checkout -q -- "$f"; else rm -f "$proj/$f"; fi
   done
-  if [ "$(git -C "$proj" symbolic-ref --short HEAD 2>/dev/null)" = main ]; then git_as operator -C "$proj" pull -q --ff-only "$BASE/$app.git" main
+  if [ "$(git -C "$proj" symbolic-ref --short HEAD 2>/dev/null)" = main ]; then "$proj/.claude/hooks/forge" operator git -C "$proj" pull -q --ff-only "$("$proj/.claude/hooks/forge" operator repo-url)" main
   else say "apply.sh: the checkout is not on main; pull main yourself"; fi
 else say "apply.sh: nothing changed to land"; fi
 "$proj/.claude/hooks/forge" operator protect-files "$(cfg protected "$proj")" || { say "apply.sh: the protected files of $app are not set"; exit 1; }

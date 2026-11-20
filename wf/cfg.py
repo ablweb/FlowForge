@@ -2,8 +2,8 @@
 """Read wf/wf.yml, and a project's .claude/wf.json, for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | classify [path...]
-       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON]]]    the first .claude/wf.json of a project, from the defaults
-       | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | ci-file PROJECT_DIR | check PROJECT_DIR
+       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON [HOST]]]]    the first .claude/wf.json of a project, from the defaults
+       | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | ci-file PROJECT_DIR | ci-path PROJECT_DIR | check PROJECT_DIR
        | toolchain DIR | readers DIR      the language pack of a folder (name|full|fast|image), the packs whose reader reads a language of the project
 Without PROJECT_DIR the renders use the defaults of wf.yml (risk, agents); with it, the project's own .claude/wf.json.
 """
@@ -34,12 +34,21 @@ def project(directory=None):
     return {"risk": CFG["risk"], "agents": CFG["agents"]}
 
 
-def project_config(app, tasks, image, full, fast, fmt="", model="", components=""):
+HOSTS = ("forgejo", "github")
+
+
+def ci_path(p):
+    """Where the CI file of a project is: the workflow folder of its forge host."""
+    return (".github" if (p.get("forge") or {}).get("host") == "github" else ".forgejo") + "/workflows/ci.yml"
+
+
+def project_config(app, tasks, image, full, fast, fmt="", model="", components="", host="forgejo"):
     """A project's first .claude/wf.json: forge address and repositories, its CI, and the default risk and agent classes. The
     project owns it from then on (wf/apply.sh changes it). No secret, no machine path. COMPONENTS is a JSON list of {name, path, image,
     full, fast[, format]}: the project's CI per folder (see ci_components)."""
     f = CFG["forgejo"]
-    return json.dumps({"forge": {"host": "forgejo", "base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
+    forge = ({"host": "github", "base": "https://github.com"} if host == "github" else {"host": "forgejo", "base": f"http://localhost:{f['port']}"}) | {"email_domain": f["email_domain"]}
+    return json.dumps({"forge": forge,
                        "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model else {}),
                                                           **({"components": json.loads(components)} if components else {})},
                        "risk": CFG["risk"], "policy": CFG["policy"],
@@ -97,7 +106,8 @@ def ci_file(p):
     """The CI file of a project, from the template: one job when the project has no components; else one job per component, in its
     own image and folder, and the job `ci` (the status the forge requires) that needs them all. A skipped required job counts as a pass on the forge
     (measured: a red component then merged), so `ci` runs always and tests the result of every component."""
-    head, _, job = (TEMPLATE / ".forgejo" / "workflows" / "ci.yml").read_text().partition("jobs:\n  ci:\n")
+    github = (p.get("forge") or {}).get("host") == "github"
+    head, _, job = (TEMPLATE / ci_path(p)).read_text().partition("jobs:\n  ci:\n")
     ci = p["ci"]
     if not ci.get("components"):
         return head + "jobs:\n  ci:\n" + job.replace("@IMAGE@", ci["image"], 1).replace("@CI@", ci["full"], 1)
@@ -107,8 +117,8 @@ def ci_file(p):
         run = "      - run: " + json.dumps(u["full"]) + ("" if u["path"] == "." else "\n        working-directory: " + u["path"])
         jobs += f"  {u['name']}:\n" + job.replace("@IMAGE@", u["image"], 1).replace("      - run: @CI@", run, 1)
     ok = " && ".join(f'test "${{{{ needs.{u["name"]}.result }}}}" = success' for u in units)
-    return (head + "jobs:\n" + jobs + f"  ci:\n    needs: [{', '.join(u['name'] for u in units)}]\n    if: ${{{{ always() }}}}\n    runs-on: docker\n"
-            f"    container:\n      image: {ci['image']}\n    steps:\n      - run: {ok}\n")
+    runner = "    runs-on: ubuntu-latest\n" if github else f"    runs-on: docker\n    container:\n      image: {ci['image']}\n"   # on GitHub the totalling job needs no image
+    return head + "jobs:\n" + jobs + f"  ci:\n    needs: [{', '.join(u['name'] for u in units)}]\n    if: ${{{{ always() }}}}\n{runner}    steps:\n      - run: {ok}\n"
 
 
 STAGES = ("implement", "review", "report")
@@ -138,6 +148,8 @@ def check(p, directory=None):
     """What is wrong with a project's rules, as a list of messages (empty when they can be applied). With the project's
     directory the roles are checked against their agent files too."""
     risk, errors = p.get("risk") or {}, []
+    if (p.get("forge") or {}).get("host", "forgejo") not in HOSTS:
+        errors.append(f"forge.host must be one of {', '.join(HOSTS)}")
     for cls in ("A", "B", "C"):
         paths_ = (risk.get(cls) or {}).get("paths")
         if not isinstance(paths_, list) or not all(isinstance(g, str) and g for g in paths_):
@@ -287,7 +299,7 @@ def main(argv):
     elif cmd == "classify":
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
-        print(project_config(*argv[2:10]))
+        print(project_config(*argv[2:11]))
     elif cmd == "codeowners":
         print(codeowners(project(arg)))
     elif cmd == "protected":
@@ -298,6 +310,8 @@ def main(argv):
         print("\n".join(readers(arg)))
     elif cmd == "ci-file":
         sys.stdout.write(ci_file(project(arg)))
+    elif cmd == "ci-path":
+        print(ci_path(project(arg)))
     elif cmd == "claude-project":
         print(claude_project(project(arg)))
     elif cmd == "check":

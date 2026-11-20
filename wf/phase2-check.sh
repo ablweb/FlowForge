@@ -365,6 +365,7 @@ scenario_components() { # ci.components: the hook checks the components a task t
   [ $rc = 0 ] && [ ! -e "$b/.ran-a" ] && [ ! -e "$b/.ran-b" ] && [ "$(pr_field "$n" .merged)" = true ] \
     && pass K2 "a task outside every component (docs): no quick check runs, the PR merges when CI is green" "#$n" || fail K2 "task outside the components" "rc=$rc ran=$(ls -a "$b" | grep ran | oneline) $(hout)"
   c=$(mkwt k3); printf '\n\nclass Red(unittest.TestCase):\n    def test_red(self):\n        self.assertTrue(False)\n' >>"$c/svc-b/test_m.py"
+  fresh k3-developer   # the strike this scenario leaves would add up over runs, and after the limit the hook gives up instead of sending the developer back
   hook developer "$c" "$c3" "feat: red b"; rc=$?
   [ $rc = 2 ] && grep -q 'python3 -m unittest discover is failing (component svc-b)' "$W/herr" && [ -e "$c/.ran-b" ] && [ ! -e "$c/.ran-a" ] && [ "$(nprs "feat: red b")" = 0 ] \
     && pass K3 "a red test in svc-b: the quick check of svc-b sends the developer back, naming the component, and nothing is pushed" || fail K3 "red component at the quick check" "rc=$rc $(hout)"

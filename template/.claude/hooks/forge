@@ -7,6 +7,7 @@
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | approve N SHA [-] | request-changes N SHA -
 #   forge operator  pr-json N | pr-list open|merged | pr-create BRANCH TITLE BODY | ci-state SHA | reviews N | approve N SHA - | unrequest N LOGIN... | comment N TEXT
 #                   merge N [--force] | task-json N | task-list | task-new TITLE BODY LABEL... | protect-files PATTERNS    (the operator's scripts, JSON answers)
+#                   repo-url | git ARGS...   (git as the operator on the project's repository)
 # A review body is read from stdin ("-"). Verbs that touch local state (push, sync, pr-open) only work inside a managed checkout
 # (FORGE_WORK, default .wf/work/*; the hook sets it to the project). push and
 # pr-open work on the checked out branch; push refuses a branch that changes a class C file (CI, ownership, Makefile,
@@ -32,6 +33,7 @@ case $role in dev) U=bot-dev;; review) U=bot-review;; operator) U=operator;; *) 
 HOST=$(wfcfg '.forge.host // "forgejo"'); HOST=${HOST:-forgejo}
 [[ $HOST =~ ^[a-z]+$ ]] && [ -f "$WF_LIB/host-$HOST.sh" ] || die "unknown forge host: $HOST"
 . "$WF_LIB/host-$HOST.sh"
+! declare -F host_init >/dev/null || host_init || exit 1   # the host's own preparation (GitHub: the token of the role)
 
 clone() { # the managed clone that contains the current directory, else die
   local top w; top=$(git rev-parse --show-toplevel 2>/dev/null) && top=$(realpath -e -- "$top") && w=$(realpath -m -- "$WORK") || die "not in a git repository"
@@ -73,5 +75,7 @@ case $role/$verb in
       git -C "$c" merge -q --ff-only refs/remotes/origin/main >/dev/null 2>&1 || true
     fi
     echo "main at $(git -C "$c" rev-parse --short refs/remotes/origin/main)";;
+  operator/repo-url) echo "$BASE/$APP.git";;   # for the operator's scripts: git as the operator, on the project's forge
+  operator/git) git_as "$U" "$@";;
   *) fn=h_${role}_${verb//-/_}; declare -F "$fn" >/dev/null || die "no verb '$verb' for role $role"; "$fn" "$@";;
 esac

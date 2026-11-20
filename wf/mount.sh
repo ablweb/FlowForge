@@ -1,5 +1,5 @@
 #!/bin/bash
-# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND] [--model COMMAND]: gives an existing git project the
+# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND] [--model COMMAND] [--host forgejo|github]: gives an existing git project the
 # workflow, files only. Copies the template (template/) into the project: the agents and the pipeline scripts (.claude/agents,
 # .claude/hooks), a CLAUDE.md skeleton, and writes .claude/wf.json, the project's own workflow config: its forge repositories (tasks
 # default to OWNER/<app>-tasks), its CI (job image, the full check CI runs, the quick check the pipeline runs) and the risk and agent
@@ -8,14 +8,15 @@
 # (.claude/hooks/readers/): one for each language the project has files in. The core names no language; a pack is the optional part.
 # From it come the CI file (once) and the generated .claude/settings.json and CODEOWNERS. Nothing is committed and nothing is overwritten:
 # a file that exists stays.
-# Then: commit the files, wf/setup.sh PROJECT_DIR (the forge side); later changes go through wf/apply.sh. wf/init.sh does all of it.
+# Then: commit the files, wf/setup.sh PROJECT_DIR (the forge side; --host github: wf/github-setup.sh); later changes go through wf/apply.sh. wf/init.sh does all of it for Forgejo.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; shift 2
 tasks=${repo}-tasks; [ $# -gt 0 ] && [[ $1 != --* ]] && { tasks=$1; shift; }
-image= full= fast= fmt=; unset model
-while [ $# -gt 0 ]; do case $1 in --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; --format) fmt=$2;; --model) model=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
+image= full= fast= fmt= host=forgejo; unset model
+while [ $# -gt 0 ]; do case $1 in --host) host=$2;; --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; --format) fmt=$2;; --model) model=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
 [ -e "$proj/.git" ] || { say "mount.sh: $proj is not a git project"; exit 2; }
+case $host in forgejo) cipath=.forgejo/workflows/ci.yml;; github) cipath=.github/workflows/ci.yml;; *) say "mount.sh: --host is forgejo or github"; exit 2;; esac
 toolchain() { # DIR: "NAME|FULL|FAST|IMAGE" of the project's toolchain (the first language pack with a marker file in DIR); nothing when it has `make ci` or no pack's marker. The fast check has no install step: the jail has no network
   if [ -f "$1/Makefile" ] && make -C "$1" -n ci >/dev/null 2>&1; then return; fi
   cfg toolchain "$1"
@@ -47,7 +48,7 @@ image=${image:-$(cfg get ci.image)} full=${full:-$(cfg get ci.full)} fast=${fast
 [ -n "$fmt" ] || ! [ -f "$proj/scripts/format.py" ] || fmt=$(cfg get ci.format)   # the default formatter only where the project has its script
 [[ $repo == */* && $tasks == */* ]] || { say "mount.sh: repositories are owner/name"; exit 2; }
 T=$WF_ROOT/template; proj=$(cd "$proj" && pwd)
-mkdir -p "$proj/.claude/agents" "$proj/.claude/hooks" "$proj/.forgejo/workflows"
+mkdir -p "$proj/.claude/agents" "$proj/.claude/hooks" "$(dirname "$proj/$cipath")"
 
 put() { # SOURCE DEST: copy unless it exists
   if [ -e "$2" ]; then say "kept (exists): ${2#$proj/}"; else cp -p "$1" "$2"; say "added: ${2#$proj/}"; fi
@@ -64,8 +65,8 @@ mkdir -p "$proj/.claude/skills/wf-operator"; put "$T/.claude/skills/wf-operator/
 for f in "$T"/.claude/hooks/*; do [ -f "$f" ] && put "$f" "$proj/.claude/hooks/$(basename "$f")"; done
 for n in $(cfg readers "$proj"); do mkdir -p "$proj/.claude/hooks/readers"; put "$PACKS/$n/reader.py" "$proj/.claude/hooks/readers/$n.py"; done   # the model's readers of the languages the project is written in
 put "$T/CLAUDE.md" "$proj/CLAUDE.md"   # a skeleton; the project's own CLAUDE.md stays
-[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
-[ -e "$proj/.forgejo/workflows/ci.yml" ] && say "kept (exists): .forgejo/workflows/ci.yml" || { ci_file >"$proj/.forgejo/workflows/ci.yml"; say "added: .forgejo/workflows/ci.yml"; }
+[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
+[ -e "$proj/$cipath" ] && say "kept (exists): $cipath" || { ci_file >"$proj/$cipath"; say "added: $cipath"; }
 gen "$proj/.claude/settings.json" cfg claude-project "$proj"
 gen "$proj/CODEOWNERS" cfg codeowners "$proj"
 m=$(jq -r '.ci.model // empty' "$proj/.claude/wf.json")   # the first model, so that two tasks never both add it (that would conflict at the merge)
@@ -77,4 +78,4 @@ for line in ".claude/settings.local.json" ".claude/worktrees/" ".claude/wf/"; do
 while IFS=$'\x1f' read -r d c; do   # a make target the project lacks (in the folder where the CI or the pipeline runs it)
   [[ $c =~ ^make\ ([A-Za-z0-9_.-]+)$ ]] && ! make -C "$proj/$d" -n "${BASH_REMATCH[1]}" >/dev/null 2>&1 && say "WARNING: the project has no '$c' in ${d/#./its root} (its CI or the pipeline runs it)"
 done < <(jq -r '(.ci.components // [{path: "."}])[] as $u | .ci as $c | ($u.full // $c.full), ($u.fast // $c.fast) | "\($u.path)\u001f\(.)"' "$proj/.claude/wf.json" 2>/dev/null)
-say "mounted on $proj for $(jq -r .app "$proj/.claude/wf.json") (files only). Commit them, then wf/setup.sh $proj puts the project on the forge."
+say "mounted on $proj for $(jq -r .app "$proj/.claude/wf.json") (files only). Commit them, then $([ "$host" = github ] && echo wf/github-setup.sh || echo wf/setup.sh) $proj puts the project on the forge."

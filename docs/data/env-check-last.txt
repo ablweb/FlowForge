@@ -51,14 +51,14 @@ T8    PASS  forge dev task-status swaps the status label                        
 T9    PASS  forge dev push refuses a branch that changes a class C file, and names t remove from this branch: .forgej
 T10   PASS  forge pr-show lists the risk class of the changed files                  files: A: tests/test_text.py B: src/wordtools/text.py 
 T12   PASS  forge refuses to run push outside a managed clone (/tmp, the repo's own  2 refused
-T13   PASS  forge dev ci-wait returns the CI state of the PR head                    ci: success at d54d92f
+T13   PASS  forge dev ci-wait returns the CI state of the PR head                    ci: success at 0cbb06d
 T14   PASS  forge dev ci-log shows the runner log of the PR head                     47 lines
 T15   PASS  forge dev pr-open writes the closing keyword for the given task          Closes operator/envcheck-tasks#1
 S18   PASS  CI reports failure for a failing test                                    failure
 S19   PASS  red CI blocks merge                                                      Not all required status checks successful 
 S20   PASS  CI turns green after the fix is pushed                                   success
 S21   PASS  green after red merges                                                   200
-S22   PASS  pending CI blocks the bot merge                                          Please try again later 
+S22   PASS  pending CI blocks the bot merge                                          Not all required status checks successful 
 S23   PASS  bot-merge cannot force-merge                                             405
 S24   PASS  operator can force-merge an urgent PR                                    200 (CI was pending at that time)
 S25   PASS  the force-merge by operator is visible in the webhook log                pull_request merged, sender operator
@@ -68,7 +68,7 @@ P7    INFO  Actions failure mail (red CI, default user settings, instance mailer
 S28   PASS  PR opened and merged events reach the webhook receiver (discord hook)    
 S29   PASS  CI-failure event reaches the receiver (forgejo-type hook /ci)            action_run_failure
 P6    INFO  webhook events delivered, discord type (/app)                            pull_request×26 pull_request_approved×8 push×19 
-P6b   INFO  webhook events delivered, forgejo type for action_run_* (/ci hook)       action_run_failure×2 action_run_success×17 
+P6b   INFO  webhook events delivered, forgejo type for action_run_* (/ci hook)       action_run_failure×2 action_run_success×18 
 F1    PASS  class C stays unmergeable after request removed + comment review + forge Changed protected files 
 G1    INFO  class B, raw token: the PR author (Write) can remove the CODEOWNERS revi merged
 G2    INFO  class B, raw token: a COMMENT-only review clears the review request and  merged
@@ -77,4 +77,4 @@ G4    INFO  operator direct push to main (enable_push=false, apply_to_admins=fal
 P7b   INFO  failed run of a workflow WITHOUT enable-email-notifications: mail sent?  0 mail(s) for nomail
 P2    INFO  .github/workflows read by Forgejo: alone -> success; with .forgejo/workf fjprobe / probe (push)
 
-0 checks failed, 76 rows total, 286s
+0 checks failed, 76 rows total, 274s

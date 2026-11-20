@@ -23,9 +23,12 @@ if [ "${2:-}" = --wait ]; then
   echo "the hook is still running after 4 minutes: $(cat "$f")"; exit 3
 fi
 echo "== stack"
-v=$(curl -fsS -m 3 "$BASE/api/v1/version" 2>/dev/null | jq -r .version) || v=
-[ -n "$v" ] && echo "forge $BASE  $v" || { echo "forge $BASE  NOT REACHABLE (wf/forgejo.sh up)"; exit 1; }
-podman ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep '^forge-wf-' | sed 's/^/  /'
+if [ "$(jq -r '.forge.host // "forgejo"' "$proj/.claude/wf.json" 2>/dev/null)" = github ]; then echo "forge github.com (the stack of this machine is not used)"
+else   # the local Forgejo stack
+  v=$(curl -fsS -m 3 "$BASE/api/v1/version" 2>/dev/null | jq -r .version) || v=
+  [ -n "$v" ] && echo "forge $BASE  $v" || { echo "forge $BASE  NOT REACHABLE (wf/forgejo.sh up)"; exit 1; }
+  podman ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep '^forge-wf-' | sed 's/^/  /'
+fi
 [ -f "$proj/.claude/wf.json" ] || { echo "(no project: $proj is not mounted)"; exit 0; }
 app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r .tasks "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge
 echo; echo "== project $app   roles: $(jq -r '.agents.roles // {} | to_entries | map(.key + "=" + (.value | if type == "object" then .stage else . end)) | join(" ")' "$proj/.claude/wf.json")"

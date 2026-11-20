@@ -15,8 +15,8 @@ if [ -z "$src" ]; then
   mkdir "$src" && mounted_copy "$WF_ROOT/$(cfg get sample.app_content)" "$src" "$owner/$(cfg get sample.app)" "$owner/$(cfg get sample.tasks)" ||
     { say "land.sh: mounting the template failed"; exit 1; }
 fi
-APP=$(jq -r .app "$src/.claude/wf.json") TASKS=$(jq -r .tasks "$src/.claude/wf.json")
-git_as operator clone -q "$BASE/$APP.git" "$t/r"
+APP=$(jq -r .app "$src/.claude/wf.json") TASKS=$(jq -r .tasks "$src/.claude/wf.json"); forge=$src/.claude/hooks/forge
+"$forge" operator git clone -q "$("$forge" operator repo-url)" "$t/r"
 git -C "$t/r" config user.name operator; git -C "$t/r" config user.email "operator@$EMAIL_DOMAIN"
 branch=ops/$(date +%s); git -C "$t/r" checkout -q -b "$branch"
 for p in "$@"; do
@@ -25,9 +25,8 @@ for p in "$@"; do
 done
 git -C "$t/r" add -A
 git -C "$t/r" diff --cached --quiet && { say "land.sh: nothing to land"; exit 0; }
-git -C "$t/r" commit -q -m "$msg"; git_as operator -C "$t/r" push -q origin "$branch" 2>/dev/null
+git -C "$t/r" commit -q -m "$msg"; "$forge" operator git -C "$t/r" push -q origin "$branch" 2>/dev/null
 body=$msg; [ -z "$closes" ] || body+=$'\n\n'"Closes $TASKS#$closes"
-forge=$src/.claude/hooks/forge
 n=$("$forge" operator pr-create "$branch" "$msg" "$body") || exit 1
 sha=$(git -C "$t/r" rev-parse HEAD); s=none
 for _ in $(seq 60); do

@@ -27,14 +27,14 @@ git -C "$t/r" add -A
 git -C "$t/r" diff --cached --quiet && { say "land.sh: nothing to land"; exit 0; }
 git -C "$t/r" commit -q -m "$msg"; git_as operator -C "$t/r" push -q origin "$branch" 2>/dev/null
 body=$msg; [ -z "$closes" ] || body+=$'\n\n'"Closes $TASKS#$closes"
-n=$(api operator POST "/repos/$APP/pulls" "$(jq -nc --arg h "$branch" --arg t "$msg" --arg b "$body" '{head: $h, base: "main", title: $t, body: $b}')" | jq -r .number)
+forge=$src/.claude/hooks/forge
+n=$("$forge" operator pr-create "$branch" "$msg" "$body") || exit 1
 sha=$(git -C "$t/r" rev-parse HEAD); s=none
 for _ in $(seq 60); do
-  s=$(api operator GET "/repos/$APP/commits/$sha/status" | jq -r 'if (.statuses | length) == 0 then "none" else .state end')
+  s=$("$forge" operator ci-state "$sha")
   case $s in success|failure|error) break;; esac; sleep 5
 done
 [ "$s" = success ] || { say "land.sh: PR #$n opened but CI is $s; not merging (merge it by hand if you accept that)"; exit 1; }
-code=$(api_raw operator POST "/repos/$APP/pulls/$n/merge" '{"Do":"squash","force_merge":true,"delete_branch_after_merge":true}')
-[ "$code" = 200 ] || { say "land.sh: merge of PR #$n answered $code: $(jq -r '.message // empty' "$BODY")"; exit 1; }
+"$forge" operator merge "$n" --force || { say "land.sh: PR #$n is not merged"; exit 1; }
 say "landed PR #$n (CI success): $msg"
 

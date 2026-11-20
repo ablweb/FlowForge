@@ -27,33 +27,31 @@ v=$(curl -fsS -m 3 "$BASE/api/v1/version" 2>/dev/null | jq -r .version) || v=
 [ -n "$v" ] && echo "forge $BASE  $v" || { echo "forge $BASE  NOT REACHABLE (wf/forgejo.sh up)"; exit 1; }
 podman ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep '^forge-wf-' | sed 's/^/  /'
 [ -f "$proj/.claude/wf.json" ] || { echo "(no project: $proj is not mounted)"; exit 0; }
-app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r .tasks "$proj/.claude/wf.json")
+app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r .tasks "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge
 echo; echo "== project $app   roles: $(jq -r '.agents.roles // {} | to_entries | map(.key + "=" + (.value | if type == "object" then .stage else . end)) | join(" ")' "$proj/.claude/wf.json")"
 echo "   policy: follow=$(jq -r '.policy.follow // "always"' "$proj/.claude/wf.json") review=$(jq -r '.policy.review // "exception"' "$proj/.claude/wf.json")"
 "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/notify.sh" show | sed 's/^/   notify  /'
 echo "-- tasks of $tasks (open)"
-api operator GET "/repos/$tasks/issues?state=open&type=issues&limit=50" 2>/dev/null |
-  jq -r '.[] | "  #\(.number) [\([.labels[].name] | join(", "))] \(.title)"' | sort -V
+"$forge" operator task-list 2>/dev/null |
+  jq -r '.[] | "  #\(.number) [\(.labels | join(", "))] \(.title)"' | sort -V
 echo "-- the pipeline's last word per open task (wf/status.sh PROJECT_DIR --wait N waits for it)"
-opens=" $(api operator GET "/repos/$tasks/issues?state=open&type=issues&limit=50" 2>/dev/null | jq -r '.[].number' | tr '\n' ' ') "
+opens=" $("$forge" operator task-list 2>/dev/null | jq -r '.[].number' | tr '\n' ' ') "
 nf=0; for f in $(find "$STATE/hook" -maxdepth 1 -name "note-${app//\//_}-t*" -mmin -1440 2>/dev/null | sort -V); do
   [[ $opens == *" ${f##*-t} "* ]] || continue   # a closed task has nothing left to say
   nf=1; printf '  task %s (%s s ago): %s\n' "${f##*-t}" "$(( $(date +%s) - $(stat -c %Y "$f") ))" "$(head -c 700 "$f" | tr '\n' ' ')"
 done; [ $nf = 1 ] || echo "  none"
 echo "-- pull requests (open)"
-prs=$(api operator GET "/repos/$app/pulls?state=open&limit=50" 2>/dev/null)
+prs=$("$forge" operator pr-list open 2>/dev/null)
 if [ "$(jq length <<<"$prs")" = 0 ]; then echo "  none"; else
   for n in $(jq -r '.[].number' <<<"$prs"); do
-    p=$(jq -c --argjson n "$n" '.[] | select(.number == $n)' <<<"$prs"); sha=$(jq -r .head.sha <<<"$p")
-    ci=$(api operator GET "/repos/$app/commits/$sha/status" 2>/dev/null | jq -r 'if (.statuses | length) == 0 then "no CI yet" else .state end')
-    rv=$(api operator GET "/repos/$app/pulls/$n/reviews" 2>/dev/null | jq -r '[.[] | .user.login + ":" + .state] | join(" ")')
-    printf '  #%s %s  [%s]  CI %s  reviews: %s\n' "$n" "$(jq -r .title <<<"$p")" "$(jq -r .head.ref <<<"$p")" "$ci" "${rv:--}"
+    p=$(jq -c --argjson n "$n" '.[] | select(.number == $n)' <<<"$prs"); sha=$(jq -r .head_sha <<<"$p")
+    ci=$("$forge" operator ci-state "$sha" 2>/dev/null); [ "$ci" != none ] || ci="no CI yet"
+    rv=$("$forge" operator reviews "$n" 2>/dev/null | jq -r '[.[] | .user + ":" + .state] | join(" ")')
+    printf '  #%s %s  [%s]  CI %s  reviews: %s\n' "$n" "$(jq -r .title <<<"$p")" "$(jq -r .head_ref <<<"$p")" "$ci" "${rv:--}"
   done
 fi
 echo "-- last merged"
-for n in $(api operator GET "/repos/$app/pulls?state=closed&limit=10" 2>/dev/null | jq -r '[.[] | select(.merged) | .number] | .[0:3][]'); do
-  api operator GET "/repos/$app/pulls/$n" 2>/dev/null | jq -r '"  #\(.number) \(.title | .[0:60])  (merged by \(.merged_by.login // "?"), \(.merged_at[0:16]))"'
-done
+"$forge" operator pr-list merged 2>/dev/null | jq -r '.[] | "  #\(.number) \(.title | .[0:60])  (merged by \(.merged_by // "?"), \(.merged_at[0:16]))"'
 echo "-- agents' worktrees ($proj/.claude/worktrees)"
 if ls "$proj"/.claude/worktrees/*/ >/dev/null 2>&1; then
   for w in "$proj"/.claude/worktrees/*/; do
@@ -63,7 +61,7 @@ if ls "$proj"/.claude/worktrees/*/ >/dev/null 2>&1; then
 else echo "  none"; fi
 echo "-- pipeline state ($STATE/hook)"
 key=${app//\//_}; found=0
-heads=$(jq -r '.[].head.sha' <<<"$prs")
+heads=$(jq -r '.[].head_sha' <<<"$prs")
 for f in "$STATE"/hook/"$key"-t*.head; do   # a packet counts only while its PR is open at that head
   [ -e "$f" ] && grep -qx "$(cat "$f")" <<<"$heads" && { found=1; echo "  review packet of task $(basename "${f%.head}" | sed 's/.*-t//'): PR head $(cut -c1-7 "$f"), waiting for its verdict"; }
 done

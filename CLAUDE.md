@@ -16,8 +16,8 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 
 ## Checks
 
-- `wf/env-check.sh quick` (8 s), `wf/env-check.sh` (about 4 minutes): the stack and the forge rules.
-- `wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` (all: about 12 minutes): the hook, the jail, mount, apply, setup, task, status, the CI components.
+- `wf/env-check.sh quick` (8 s), `wf/env-check.sh` (about 5 minutes): the stack and the forge rules.
+- `wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` (all: about 15 minutes): the hook, the jail, mount, apply, setup, task, status, the CI components.
 - Never run two check groups at once: they share the scratch repositories. A regression run may be cut short when the user says so.
 - Benchmark: `wf/bench.sh prepare`, one operator session in the app, `wf/bench.sh collect`. Agents only; the operator is not measured.
   Last runs (9 to 12, 2026-11-10/14): all tasks merged, agents $0.336, $0.501, (operator approves, no reviewer) $0.244 and (independent reviewer, run 12) $0.315 against the T2 baseline $0.340; the spread between runs is large (`docs/review.md`).

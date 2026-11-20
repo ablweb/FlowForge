@@ -515,6 +515,11 @@ scenario_mount() {
   git -C "$BG" add -A && git -C "$BG" -c user.name=t -c user.email=t@x commit -qm base
   env -u PYTHONDONTWRITEBYTECODE "$WF_ROOT/template/.claude/hooks/jail.sh" "$BG" sh -c 'python3 .claude/hooks/model.py' >/dev/null 2>&1
   [ -z "$(git -C "$BG" status --porcelain --untracked-files=all | grep -E '__pycache__|\.pyc')" ] && pass M21 "model.py leaves no bytecode in the worktree (the hook would take it for a write outside the agents' zone), whatever the environment" || fail M21 "bytecode from the model" "$(git -C "$BG" status --porcelain --untracked-files=all | head -3 | oneline)"
+  local hs v; hs=$(jq -r '.forge.host' "$BG/.claude/wf.json"); cp "$BG/.claude/wf.json" "$BG/wf.json.keep"
+  jq '.forge.host = "nowhere"' "$BG/wf.json.keep" >"$BG/.claude/wf.json"; out=$("$BG/.claude/hooks/forge" operator task-list 2>&1); rc=$?
+  cp "$BG/wf.json.keep" "$BG/.claude/wf.json"; rm -f "$BG/wf.json.keep"; v=$("$BG/.claude/hooks/forge" operator nosuchverb 2>&1)
+  [ "$hs" = forgejo ] && [ -f "$BG/.claude/hooks/host-forgejo.sh" ] && [ $rc = 2 ] && [[ $out == *"unknown forge host: nowhere"* ]] && [[ $v == *"no verb 'nosuchverb' for role operator"* ]] \
+    && pass M22 "the forge tool does its verbs through the project's host file: mount writes forge.host and the file, an unknown host or verb is refused" || fail M22 "host file" "host=$hs rc=$rc $(oneline <<<"$out $v")"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)

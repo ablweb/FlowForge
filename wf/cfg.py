@@ -39,7 +39,7 @@ def project_config(app, tasks, image, full, fast, fmt="", model="", components="
     project owns it from then on (wf/apply.sh changes it). No secret, no machine path. COMPONENTS is a JSON list of {name, path, image,
     full, fast[, format]}: the project's CI per folder (see ci_components)."""
     f = CFG["forgejo"]
-    return json.dumps({"forge": {"base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
+    return json.dumps({"forge": {"host": "forgejo", "base": f"http://localhost:{f['port']}", "email_domain": f["email_domain"]},
                        "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model else {}),
                                                           **({"components": json.loads(components)} if components else {})},
                        "risk": CFG["risk"], "policy": CFG["policy"],

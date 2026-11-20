@@ -11,7 +11,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=$(cd "${1:?project directory}" && pwd); cmd=${2:-}; shift 2 || true
 [ -f "$proj/.claude/wf.json" ] || { say "task.sh: $proj is not mounted (run wf/mount.sh first)"; exit 2; }
-T=$(jq -r .tasks "$proj/.claude/wf.json")
+forge=$proj/.claude/hooks/forge
 prompt() { jq -r '"Task #\(.number): \(.title). \(.body)"' <<<"$1"; }
 case $cmd in
   new)
@@ -38,14 +38,9 @@ case $cmd in
     fi
     [ -z "$want_review$no_review" ] || [[ $pf == non-trivial || $pf == strict ]] || say "task.sh: --review and --no-review do nothing under policy follow=$pf"
     [ -z "$high" ] || [[ $pr == risk || $pr == both ]] || say "task.sh: --high-risk does nothing under policy review=$pr"
-    labels=$(api operator GET "/repos/$T/labels?limit=50")
-    ids=$(for nm in "${names[@]}"; do   # a label the tasks repository lacks (made before the policy existed) is created
-      id=$(jq -r --arg n "$nm" '[.[] | select(.name == $n) | .id] | first // empty' <<<"$labels")
-      [ -n "$id" ] || id=$(api operator POST "/repos/$T/labels" "$(jq -nc --arg n "$nm" '{name: $n, color: "5319e7"}')" | jq -r .id); echo "$id"
-    done | jq -sc .)
-    i=$(jq -nc --arg t "$title" --arg b "$body" --argjson l "$ids" '{title: $t, body: $b, labels: $l}' | api operator POST "/repos/$T/issues" -)
+    i=$("$forge" operator task-new "$title" "$body" "${names[@]}")
     say "created task #$(jq -r .number <<<"$i") ($(IFS=,; echo "${names[*]}" | sed 's/,status:todo//; s/,/, /g'))"; prompt "$i";;
-  prompt) n=${1:?task number}; prompt "$(api operator GET "/repos/$T/issues/$n")";;
-  list) api operator GET "/repos/$T/issues?state=open&type=issues&limit=50" | jq -r '.[] | "#\(.number) [\([.labels[].name] | join(", "))] \(.title)"';;
+  prompt) n=${1:?task number}; prompt "$("$forge" operator task-json "$n")";;
+  list) "$forge" operator task-list | jq -r '.[] | "#\(.number) [\(.labels | join(", "))] \(.title)"';;
   *) say "usage: task.sh PROJECT_DIR new TITLE --target PATH [--target PATH...] [--risk A|B|C] [--body TEXT] [--review|--no-review] [--high-risk] | prompt N | list"; exit 2;;
 esac

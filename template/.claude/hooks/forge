@@ -1,10 +1,12 @@
 #!/bin/bash
-# forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (agent-done.sh next to it), never by an
+# forge ROLE VERB ...: the pipeline's access to the forge. It is called by the hook (agent-done.sh next to it) and by the operator's scripts, never by an
 # agent: agents hold no credential and have no way to run it. Each role is a fixed list of verbs: no commit status, no
 # review-request edit, no comment-only review. Tokens stay in the state folder (lib.sh).
 #   forge dev    sync | fetch-main | push [--force-with-lease] | pr-open TITLE TASK | pr-of [BRANCH] | automerge N | update-branch N | pr-behind N | pr-show N
 #                ci-wait N [SECONDS] | ci-log N | task-show N | task-labels N | task-status N todo|in-review | review-request N bot-review|operator
 #   forge review pr-of BRANCH | pr-show N | pr-diff N | approve N SHA [-] | request-changes N SHA -
+#   forge operator  pr-json N | pr-list open|merged | pr-create BRANCH TITLE BODY | ci-state SHA | reviews N | approve N SHA - | unrequest N LOGIN... | comment N TEXT
+#                   merge N [--force] | task-json N | task-list | task-new TITLE BODY LABEL... | protect-files PATTERNS    (the operator's scripts, JSON answers)
 # A review body is read from stdin ("-"). Verbs that touch local state (push, sync, pr-open) only work inside a managed checkout
 # (FORGE_WORK, default .wf/work/*; the hook sets it to the project). push and
 # pr-open work on the checked out branch; push refuses a branch that changes a class C file (CI, ownership, Makefile,
@@ -16,6 +18,8 @@
 # for TASK itself. automerge (as bot-merge) schedules the squash merge for when the checks pass; call it right after a push,
 # a schedule made after CI finished never fires; the server still waits for approvals. approve and request-changes name the
 # head SHA that was reviewed and are refused when the PR has moved on. The repos come from .claude/wf.json; FORGE_APP and FORGE_TASKS override them.
+# The git verbs (push, sync, fetch-main) are here; every other verb is done by the host file of the project's forge (forge.host of .claude/wf.json,
+# default forgejo: host-forgejo.sh next to this file), which says what each verb answers.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -23,8 +27,11 @@ APP=${FORGE_APP:-$(wfcfg .app)} TASKS=${FORGE_TASKS:-$(wfcfg .tasks)} WORK=${FOR
 die() { say "forge: $*"; exit 2; }
 num() { [[ ${1:-} =~ ^[0-9]+$ ]] || die "not a number: ${1:-}"; }
 
-role=${1:-}; verb=${2:-}; [ $# -ge 2 ] || die "usage: forge dev|review VERB ..."; shift 2
-case $role in dev) U=bot-dev;; review) U=bot-review;; *) die "unknown role: $role";; esac
+role=${1:-}; verb=${2:-}; [ $# -ge 2 ] || die "usage: forge dev|review|operator VERB ..."; shift 2
+case $role in dev) U=bot-dev;; review) U=bot-review;; operator) U=operator;; *) die "unknown role: $role";; esac
+HOST=$(wfcfg '.forge.host // "forgejo"'); HOST=${HOST:-forgejo}
+[[ $HOST =~ ^[a-z]+$ ]] && [ -f "$WF_LIB/host-$HOST.sh" ] || die "unknown forge host: $HOST"
+. "$WF_LIB/host-$HOST.sh"
 
 clone() { # the managed clone that contains the current directory, else die
   local top w; top=$(git rev-parse --show-toplevel 2>/dev/null) && top=$(realpath -e -- "$top") && w=$(realpath -m -- "$WORK") || die "not in a git repository"
@@ -32,31 +39,6 @@ clone() { # the managed clone that contains the current directory, else die
 branch() { local b; b=$(git symbolic-ref --short HEAD 2>/dev/null) || die "detached HEAD"
   case $b in main|master) die "refusing to work on $b";; esac
   [[ $b =~ ^[A-Za-z0-9._/-]+$ ]] || die "odd branch name"; echo "$b"; }
-pr_of() { # [BRANCH]: number of the open PR of that branch (default: the checked out one), empty if none
-  local b=${1:-}; [ -n "$b" ] || b=$(branch) || exit 2; [[ $b =~ ^[A-Za-z0-9._/-]+$ ]] || die "odd branch name"
-  api "$U" GET "/repos/$APP/pulls?state=open&limit=50" | jq -r --arg b "$b" '[.[] | select(.head.ref == $b)] | first | .number // empty'; }
-head_of() { api "$U" GET "/repos/$APP/pulls/$1" | jq -r .head.sha; }
-ci_state() { api "$U" GET "/repos/$APP/commits/$1/status" | jq -r 'if (.statuses | length) == 0 then "none" else .state end'; }
-pr_show() { local pr sha; num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1") || exit 1; sha=$(jq -r .head.sha <<<"$pr")
-  jq -r '"PR #\(.number) \(.state) merged=\(.merged) head=\(.head.sha)\n\(.title)"' <<<"$pr"
-  api "$U" GET "/repos/$APP/commits/$sha/status" | jq -r '"ci: " + (if (.statuses | length) == 0 then "none" else .state end) + " [" + ([.statuses[] | "\(.context)=\(.status)"] | join(", ")) + "]"'
-  api "$U" GET "/repos/$APP/pulls/$1/files?limit=100" | jq -r '.[].filename' | python3 "$WF_LIB/paths.py" classify |
-    awk '{c[$1]=c[$1] " " $2} END {printf "files:"; for (k in c) printf " %s:%s", k, c[k]; print ""}'
-  api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -r '"reviews: " + ([.[] | "\(.user.login):\(.state)@\(.commit_id[0:7])"] | join(" "))'; }
-ci_log() { local sha run j; num "${1:-}"; sha=$(head_of "$1") || exit 1
-  run=$(api "$U" GET "/repos/$APP/actions/runs?limit=50" | jq -r --arg s "$sha" '[.workflow_runs[] | select(.commit_sha == $s and .event == "pull_request")] | max_by(.id) | .id // empty') || exit 1
-  [ -n "$run" ] || die "no CI run for ${sha:0:7} yet"
-  # the jobs that did not pass; the job `ci` of a project with components only totals the others, so it is shown when it is the only one
-  for j in $(api "$U" GET "/repos/$APP/actions/runs/$run/jobs" | jq -r '(map(select(.status != "success" and .status != "skipped")) | (map(select(.name != "ci")) as $c | if ($c | length) > 0 then $c else . end)) as $f | (if ($f | length) > 0 then $f else . end) | .[] | "\(.id):\(.name)"'); do
-    [ "${j#*:}" = ci ] || echo "== job ${j#*:}"
-    [ "$(api_raw "$U" GET "/repos/$APP/actions/jobs/${j%%:*}/logs")" = 200 ] && sed 's/^[0-9T:.Z-]* //' "$BODY" | tail -n 80; done; }
-review() { # EVENT N SHA [-]: the body from stdin with "-"
-  local cur b=; num "$2"; [[ ${3:-} =~ ^[0-9a-f]{40}$ ]] || die "give the full head SHA that you reviewed"
-  [ "${4:-}" != - ] || b=$(cat)
-  cur=$(api "$U" GET "/repos/$APP/pulls/$2" | jq -r 'select(.state == "open") | .head.sha') || exit 1
-  [ "$cur" = "$3" ] || die "PR #$2 is not open at $3 (head is ${cur:-closed}): review the new head first"
-  api "$U" POST "/repos/$APP/pulls/$2/reviews" "$(jq -nc --arg e "$1" --arg c "$3" --arg b "$b" '{event: $e, commit_id: $c, body: $b}')" |
-    jq -r '"review \(.state) on #'"$2"' at \(.commit_id[0:7])"'; }
 
 case $role/$verb in
   dev/push)
@@ -91,49 +73,5 @@ case $role/$verb in
       git -C "$c" merge -q --ff-only refs/remotes/origin/main >/dev/null 2>&1 || true
     fi
     echo "main at $(git -C "$c" rev-parse --short refs/remotes/origin/main)";;
-  dev/update-branch)   # prints updated or current; the merge commit is made by the forge as bot-dev
-    num "${1:-}"; code=$(api_raw "$U" POST "/repos/$APP/pulls/$1/update?style=merge")
-    if [ "${code:0:1}" = 2 ]; then echo updated
-    elif grep -qi 'up to date\|already' "$BODY" 2>/dev/null; then echo current
-    else die "update of PR #$1 answered $code: $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; fi;;
-  dev/pr-behind)   # current | behind | behind-approved, for a PR on the forge (only an unapproved PR may be updated: a new head dismisses approvals)
-    num "${1:-}"; pr=$(api "$U" GET "/repos/$APP/pulls/$1") || exit 1
-    [ "$(jq -r .state <<<"$pr")" = open ] || { echo current; exit 0; }
-    [ "$(jq -r .merge_base <<<"$pr")" = "$(api "$U" GET "/repos/$APP/branches/main" | jq -r .commit.id)" ] && { echo current; exit 0; }
-    if api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -e 'any(.[]; .state == "APPROVED" and (.dismissed | not) and (.stale | not))' >/dev/null; then echo behind-approved; else echo behind; fi;;
-  dev/pr-open)
-    clone >/dev/null || exit 2; b=$(branch) || exit 2; [ -n "${1:-}" ] || die "give a title"; num "${2:-}"
-    api "$U" POST "/repos/$APP/pulls" "$(jq -nc --arg h "$b" --arg t "$1" --arg d "$(printf 'Closes %s#%s' "$TASKS" "$2")" '{head: $h, base: "main", title: $t, body: $d}')" | jq -r '"PR #\(.number) \(.html_url)"';;
-  dev/pr-show|review/pr-show) pr_show "${1:-}";;
-  dev/pr-of|review/pr-of) pr_of "${1:-}";;
-  dev/ci-wait)
-    num "${1:-}"; t=${2:-600}; [[ $t =~ ^[0-9]+$ ]] || die "seconds must be a number"; sha=$(head_of "$1") || exit 1
-    while :; do s=$(ci_state "$sha") || exit 1; case $s in success|failure|error) break;; esac
-      [ "$t" -gt 0 ] || { s=timeout; break; }; sleep 5; t=$((t - 5)); done
-    echo "ci: $s at ${sha:0:7}";;
-  dev/ci-log) ci_log "${1:-}";;
-  review/pr-diff) num "${1:-}"; [ "$(api_raw "$U" GET "/repos/$APP/pulls/$1.diff")" = 200 ] && cat "$BODY" || die "no such PR";;
-  dev/task-show) num "${1:-}"; api "$U" GET "/repos/$TASKS/issues/$1" | jq -r '"#\(.number) \(.state) [\([.labels[].name] | join(", "))] \(.title)\n\n\(.body)"';;
-  dev/task-labels) num "${1:-}"; code=$(api_raw "$U" GET "/repos/$TASKS/issues/$1")
-    case $code in 404) ;; 2*) jq -r '.labels[].name' "$BODY";; *) die "task $1 answered $code";; esac;;
-  dev/review-request)   # a reviewer that already has a pending request is not asked twice; one that has reviewed (the head moved) is asked again
-    num "${1:-}"; case ${2:-} in bot-review|operator) ;; *) die "the reviewer is bot-review or operator";; esac
-    if api "$U" GET "/repos/$APP/pulls/$1/reviews" | jq -e --arg u "$2" 'any(.[]; .user.login == $u and .state == "REQUEST_REVIEW")' >/dev/null; then echo "review of $2 already requested"
-    else code=$(api_raw "$U" POST "/repos/$APP/pulls/$1/requested_reviewers" "$(jq -nc --arg u "$2" '{reviewers: [$u]}')")
-      [ "${code:0:1}" = 2 ] && echo "review requested from $2" || die "review request of $2 answered $code: $(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)"; fi;;
-  dev/task-status)
-    num "${1:-}"; case ${2:-} in todo|in-review) ;; *) die "status must be todo|in-review";; esac
-    keep=$(api "$U" GET "/repos/$TASKS/issues/$1" | jq -c --arg s "status:$2" '[.labels[].name | select(startswith("status:") | not)] + [$s]') || exit 1
-    api "$U" PUT "/repos/$TASKS/issues/$1/labels" "$(jq -nc --argjson l "$keep" '{labels: $l}')" | jq -r '"#'"$1"' labels: " + ([.[].name] | join(", "))';;
-  dev/automerge)   # a PR the forge is still checking (right after a push or an update) answers 405 "try again later": retry; 409 = already scheduled
-    num "${1:-}"
-    for _ in 1 2 3 4 5 6 7 8; do
-      code=$(api_raw bot-merge POST "/repos/$APP/pulls/$1/merge" '{"Do":"squash","merge_when_checks_succeed":true,"delete_branch_after_merge":true}')
-      [ "$code" = 405 ] && grep -qi 'try again later' "$BODY" 2>/dev/null || break; sleep 2
-    done
-    msg=$(jq -r '.message // empty' "$BODY" 2>/dev/null | cut -c1-160)
-    echo "merge of PR #$1 scheduled: HTTP $code $msg"; [ "${code:0:1}" = 2 ] || { [ "$code" = 409 ] && grep -qi 'already scheduled' <<<"$msg"; };;
-  review/approve) review APPROVED "${1:-}" "${2:-}" "${3:-}";;
-  review/request-changes) [ "${3:-}" = - ] || die "request-changes needs its comments on stdin (-)"; review REQUEST_CHANGES "${1:-}" "${2:-}" -;;
-  *) die "no verb '$verb' for role $role";;
+  *) fn=h_${role}_${verb//-/_}; declare -F "$fn" >/dev/null || die "no verb '$verb' for role $role"; "$fn" "$@";;
 esac

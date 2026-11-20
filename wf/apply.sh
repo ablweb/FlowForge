@@ -31,6 +31,5 @@ if [ -n "$changed" ]; then
   if [ "$(git -C "$proj" symbolic-ref --short HEAD 2>/dev/null)" = main ]; then git_as operator -C "$proj" pull -q --ff-only "$BASE/$app.git" main
   else say "apply.sh: the checkout is not on main; pull main yourself"; fi
 else say "apply.sh: nothing changed to land"; fi
-code=$(api_raw operator PATCH "/repos/$app/branch_protections/main" "$(jq -nc --arg f "$(cfg protected "$proj")" '{protected_file_patterns: $f}')")
-[ "${code:0:1}" = 2 ] || { say "apply.sh: protection of $app answered $code: $(head -c 200 "$BODY")"; exit 1; }
+"$proj/.claude/hooks/forge" operator protect-files "$(cfg protected "$proj")" || { say "apply.sh: the protected files of $app are not set"; exit 1; }
 say "applied to $app: protected files $(cfg protected "$proj")"

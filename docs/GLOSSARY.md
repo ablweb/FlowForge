@@ -25,6 +25,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **role** | An agent file `.claude/agents/<name>.md` (its style, judgement and `tools:`) together with its entry in `agents.roles` of `.claude/wf.json`. Roles are the project's; stages are wf's. |
 | **shell role** | A role marked `shell: true` in `agents.roles` (it serves implement; its file lists `Bash`, e.g. `developer-shell`). Its subagent has a shell only through `.claude/hooks/agent-bash.sh`, which runs each command in the jail: the worktree writable, nothing outside it, no network, no home, no state folder. A project opts in with `apply.sh`. |
 | **stage** | What the pipeline does with the output of an agent: `implement` (ships the files it changed: commit, check, PR, CI), `review` (posts its verdict on the PR), `report` (ships nothing; its final message is for the operator). The map from role to stage is `agents.roles`; a role may narrow its zone with `classes`. |
+| **pt-developer** | The developer with the ponytail rules (the smallest complete change), same tools and zone. Defined in `template/.claude/agents/pt-developer.md`; not a role until `apply.sh '.agents.roles["pt-developer"] = "implement"'`, and then the operator starts it in place of the developer. |
 | **developer** | Subagent that implements one task on a branch. Defined in `template/.claude/agents/developer.md`. |
 | **tester** | Optional role, stage `implement`, zone class A: writes the missing tests for the code of one task. Does not overrule the developer. Rarely used. Defined in `tester.md`. |
 | **reviewer** | The agent that reviews the PR of one task from its review packet and ends with a verdict. Defined in `reviewer.md`. The pipeline starts it as the independent reviewer; a project can ask the operator to start it as a subagent (`start: operator`). |
@@ -127,6 +128,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **wall time** | Seconds from start to finish, CI waits included. |
 | **cost (USD)** | Tokens times the model's per-token prices, computed by Claude Code per model (all runs used `claude-sonnet-5-5`). An estimate, not a bill. |
 | **baseline** | The measured numbers of T2: what a later dispatcher has to beat. |
+| **arm** | One variant of a benchmark comparison: the same tasks, model and policy, one thing changed. The developer arm starts `developer`; the pt-developer arm (`bench.sh prepare --pt`) starts `pt-developer`. |
 | **benchmark tasks** | The six seeded tasks in `wf/tasks/`: README typo (A), `truncate` (B), word boundary (B), unique words (B), CI timeout (C), `--top N` (B). |
 
 ## Checks

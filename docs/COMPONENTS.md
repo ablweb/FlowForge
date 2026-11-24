@@ -67,6 +67,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | `.claude/settings.json` | generated from `wf.json`: the allow-list and deny rules, `autoMemoryEnabled: false`, the three hooks below; no sandbox |
 | `.claude/hooks/agent-done.sh` | `SubagentStop`, timeout 360 s: the pipeline (rules 12 to 16, 19 to 21) |
 | `.claude/hooks/agent-bash.sh` | `PreToolUse` on Bash, in the project's settings only when a role is a shell role: nothing for the main session; for a subagent it allows only a shell role in an agent worktree and rewrites the command to run in `jail.sh`; every other call is denied (there is no `Bash` allow rule, so a missing or skipped hook leaves the agent with no shell) |
+| `.claude/agents/pt-developer.md` | the developer with the ponytail rules (MIT, licence in `pt-developer.LICENSE`); not a role until `apply.sh '.agents.roles["pt-developer"] = "implement"'`; then the operator starts it instead of the developer |
 | `.claude/agents/developer-shell.md` | the developer with a shell to run the tests; not a role until `apply.sh '.agents.roles["developer-shell"] = {stage: "implement", shell: true}'` |
 | `.claude/hooks/agent-start.sh` | `SubagentStart` (matcher: the roles): the environment context, by stage, tools read from the agent's own file |
 | `.claude/hooks/review-run.sh` | the independent reviewer: `start N` (from the pipeline hook) runs `run N` in the background: a headless session with the review role, whose final message goes to the review stage of `agent-done.sh` |

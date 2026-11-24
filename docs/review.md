@@ -1,6 +1,6 @@
 # Review of the benchmark runs
 
-Terms: [GLOSSARY.md](GLOSSARY.md). Data per agent: [data/benchmarks.xml](data/benchmarks.xml); the last run: `data/bench-last.txt`.
+Terms: [GLOSSARY.md](GLOSSARY.md). Data per agent: [data/benchmarks.xml](data/benchmarks.xml); the last run: `data/bench-last.txt`; runs 13 to 16: `data/bench-13-pt.txt`, `bench-14-dev.txt`, `bench-15-pt.txt`, `bench-16-dev.txt`.
 
 ## What was tested
 
@@ -46,6 +46,10 @@ final answers are 20 % to 30 % of the output. Read-only requests are at most 13 
 | 10 | roles and stages, the environment text per stage | all merged, one change round | $0.501, 64 |
 | 11 | the operator accepts every PR itself, no reviewer | all merged, no change round; the developers alone | $0.244, 26 |
 | 12 | the pipeline starts the reviewer itself (independent reviewer), default policy | all merged, no change round; the operator used only the Agent tool (5 times) and `status.sh --wait` (5 times) | **$0.315**, 35 |
+| 13 | pt-developer arm | all merged, no change round | $0.234, 36 |
+| 14 | developer arm | all merged, one change round (task 6) | $0.348, 45 |
+| 15 | pt-developer arm | all merged, no change round | $0.318, 37 |
+| 16 | developer arm | all merged, no change round | $0.342, 38 |
 
 T2 baseline: $0.340, 47 requests. What the runs show:
 
@@ -61,6 +65,26 @@ T2 baseline: $0.340, 47 requests. What the runs show:
   call per agent and one `status.sh --wait` per task. One run, and the spread between runs is large: the figure shows the design works, not that it is cheaper.
 - **A reviewer asks for a docs line the task's targets did not name** (runs 7, 9, 10, and again in a live run). It is a property of the benchmark tasks, whose
   targets exclude `docs/`, not of the workflow.
+
+## The pt-developer arm (runs 13 to 16, 2026-11-24)
+
+Two runs of each arm on the same project, tasks and model, alternating, each on a freshly prepared project (`bench.sh prepare`, with `--pt` for the pt-developer arm). The
+pt-developer arm differs in one thing: the developer's agent file carries the ponytail rules (the smallest complete change). The developer columns count the developer agents only.
+
+| | pt-developer (runs 13, 15) | developer (runs 14, 16) | pt-developer against developer |
+|---|---|---|---|
+| Lines added, five tasks, mean | 126.5 (115, 138) | 218 (218, 218) | -42 % |
+| Developer output tokens, mean | 9,776 (6,807, 12,744) | 14,321 (13,142, 15,500) | -32 % |
+| Developer 5-minute cache write tokens, mean | 33,646 (27,038, 40,253) | 35,187 (33,910, 36,464) | -4 % |
+| Developer cost, mean | $0.197 ($0.150, $0.244) | $0.247 ($0.232, $0.262) | -20 % |
+| Agents, five tasks, mean | $0.276 ($0.234, $0.318) | $0.345 ($0.348, $0.342) | -20 % |
+| Change rounds | 0 of 2 runs | 1 of 2 runs (run 14, task 6) | |
+
+- **The lines are the clear result.** On tasks 2, 3, 4 and 6 (lines added) both pt-developer runs are below both developer runs: 32 and 31 against 44 and 44; 29 and 33 against 58 and 53; 14 and 23 against 29 and 34; 39 and 50 against 86 and 86.
+- **Output tokens** are lower, but the pt-developer arm's own two runs are as far apart (6,807 and 12,744) as the gap between the arms; the highest pt-developer run (12,744) is just below the lowest developer run (13,142).
+- **Cache writes did not move** (-4 %, ranges overlap), so the cost saving is output only, and it is within the spread between runs (the ranges of developer cost overlap). The ponytail author's figures, from their own benchmark, are -53 % lines, -45 % output tokens and -26 % cost.
+- **Quality is not shown.** All 20 task merges went through and every review ended in approval (one after a change round, in the developer arm). A smaller change could carry thinner tests; the code of the pt-developer runs was not read, only the reviews.
+- A first attempt of run 13 was a second operator session on a project that run 13 had already finished: it opened no PR and is not counted.
 
 ## Live runs of the operator policy (2026-11-12)
 
@@ -80,7 +104,7 @@ with `waive.sh` in default mode, feedback after a hand-back.
 
 ## What the data cannot say
 
-- One run per setup, a spread above 10 %: small differences are noise.
+- One run per setup (two per arm in runs 13 to 16), a spread above 10 %: small differences are noise.
 - The operator's own cost is not measured (it depends on how the operator works).
 - The cost of a red CI loop or a second review round is only partly in the runs.
 - The 5-minute against 1-hour cache price class is Claude Code's behaviour and may change.

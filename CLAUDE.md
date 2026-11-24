@@ -22,6 +22,7 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 - Never run two check groups at once: they share the scratch repositories. A regression run may be cut short when the user says so.
 - Benchmark: `wf/bench.sh prepare`, one operator session in the app, `wf/bench.sh collect`. Agents only; the operator is not measured.
   Last runs (9 to 12, 2026-11-10/14): all tasks merged, agents $0.336, $0.501, (operator approves, no reviewer) $0.244 and (independent reviewer, run 12) $0.315 against the T2 baseline $0.340; the spread between runs is large (`docs/review.md`).
+  Runs 13 to 16 (2026-11-24, two of each arm): all tasks merged; the `pt-developer` arm added 42 % fewer lines (126.5 against 218) and used 32 % fewer developer output tokens, agents $0.234 and $0.318 against $0.348 and $0.342; cache writes did not move (`docs/review.md`).
 
 ## Where things are
 

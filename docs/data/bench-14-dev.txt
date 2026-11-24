@@ -1,0 +1,12 @@
+# bench.sh, 2026-11-24, arm developer, operator session 35b425cb-e743-4df3-b28f-8698fc842dfd
+task       risk      pr        state                ci_runs     reviews                   dev_requests        dev_cost            rev_requests  rev_cost  added  deleted
+1          risk:A    2         merged by bot-merge  1           -                         3                   0.0106              0             0         1      1
+2          risk:B    3         merged by bot-merge  1           APPROVED                  3                   0.0274              5             0.0201    44     1
+3          risk:B    4         merged by bot-merge  1           APPROVED                  5                   0.0588              2             0.0143    58     2
+4          risk:B    5         merged by bot-merge  1           APPROVED                  5                   0.0513              6             0.0244    29     5
+5          risk:C    1         merged by operator   1           -                         0                   0                   0             0         1      1
+6          risk:B    6         merged by bot-merge  2           REQUEST_CHANGES>APPROVED  7                   0.0842              9             0.0564    86     5
+role       sessions  requests  input_sum            output_sum  cache_read_sum            cache_write_5m_sum  cache_write_1h_sum  cost_usd                       
+developer  5         23        48                   13142       160380                    33910               0                   0.2323                         
+reviewer   5         22        36                   3308        83928                     0                   18406               0.1152                         
+agents     10        45        84                   16450       244308                    33910               18406               0.3475                         

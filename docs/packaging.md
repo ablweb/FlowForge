@@ -27,8 +27,8 @@ Three packages, each nested in the next, each a tarball built by `wf/package.sh`
 | Package | Layers | Profiles it holds | Files |
 |---|---|---|---|
 | `wf-ci` | `core`, `host-github`, `host-forgejo` | `ci` | 37 |
-| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 54 |
-| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample) | `ci`, `agents` | 86 |
+| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 56 |
+| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample) | `ci`, `agents` | 88 |
 
 A user downloads one. Both hosts are in each (a few hundred lines), and the host is chosen when installing: `./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]`.
 The tarball is the tool kit: unpack it anywhere, the tools stay there and `install.sh` (which checks `git`, `jq`, `curl`, `python3` with `yaml`, and `bwrap` for the agents profile, then runs `mount.sh`) copies the

@@ -71,6 +71,7 @@ through the app: `wf/zone-probe.sh` (the zone) and an operator session in a moun
 ## Baseline (T2: the numbers a dispatcher has to beat)
 
 The six benchmark tasks, one operator session, agents only, model `claude-sonnet-5-5`, cost = tokens times the model's prices (`data/benchmarks.xml`):
+`wf/bench.sh prepare --pt` makes the arm of the ponytail rules: the project has the role `pt-developer` and the operator starts it in place of the developer; the table counts its agents as the developer and ends with the lines each PR added and deleted (tests included).
 
 | Task | Class | Agent cost | Requests | CI runs | Review |
 |---|---|---|---|---|---|

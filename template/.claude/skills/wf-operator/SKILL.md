@@ -23,7 +23,7 @@ and the forge holds the merge until it is in. Class A is never reviewed; class C
 
 **Handing a task over.** Read it with `.claude/hooks/forge dev task-show N` (or use the prompt `task.sh` printed). Its `risk:` label predicts the route; the changed paths
 decide it (class A: docs and tests, developer only; B: source, developer, and the reviews its labels ask for; C: infrastructure, only you or the user).
-Start the developer (`subagent_type: developer`; the optional `tester`, tests only, is a task of its own) with exactly the prompt `task.sh` printed (`Task #N: <title>. …`). The agent starts in its own worktree.
+Start the developer (`subagent_type: developer`, or `pt-developer` for every task when `wf/status.sh` lists that role: then never `developer`; the optional `tester`, tests only, is a task of its own) with exactly the prompt `task.sh` printed (`Task #N: <title>. …`). The agent starts in its own worktree.
 
 **After an agent hands back**, the pipeline hook works on its own for up to 4 minutes (commit, checks, PR, CI, review packet). Ask for its word with
 `wf/status.sh PROJECT_DIR --wait N` (N the task number): it waits until the hook has ended and prints what it says. That is the pipeline's message: do what it says, nothing more.

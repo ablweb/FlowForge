@@ -38,6 +38,8 @@
       ".claude/skills/wf-operator/SKILL.md",
       "CLAUDE.md",
       ".claude/agents/developer-shell.md",
+      ".claude/agents/pt-developer.md",
+      ".claude/agents/pt-developer.LICENSE",
       ".claude/hooks/agent-bash.sh"
     ],
     "tools": [

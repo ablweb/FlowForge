@@ -1,0 +1,12 @@
+# bench.sh, 2026-11-24, arm pt-developer, operator session e6fd56db-489f-43e4-b5cd-6999700dbbbb
+task       risk      pr        state                ci_runs     reviews         dev_requests        dev_cost            rev_requests  rev_cost  added  deleted
+1          risk:A    3         merged by bot-merge  1           -               3                   0.0208              0             0         1      1
+2          risk:B    4         merged by bot-merge  1           APPROVED        3                   0.0216              2             0.0215    32     1
+3          risk:B    5         merged by bot-merge  1           APPROVED        4                   0.0325              2             0.0134    29     3
+4          risk:B    6         merged by bot-merge  2           APPROVED        7                   0.0367              5             0.0217    14     4
+5          risk:C    1         merged by operator   1           -               0                   0                   0             0         1      1
+6          risk:B    7         merged by bot-merge  1           APPROVED        5                   0.0388              5             0.027     39     3
+role       sessions  requests  input_sum            output_sum  cache_read_sum  cache_write_5m_sum  cache_write_1h_sum  cost_usd                       
+developer  5         22        46                   6807        146691          27038               0                   0.1504                         
+reviewer   4         14        24                   1946        46913           0                   14851               0.0836                         
+agents     9         36        70                   8753        193604          27038               14851               0.234                          

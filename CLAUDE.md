@@ -17,7 +17,7 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 ## Checks
 
 - `wf/env-check.sh quick` (8 s), `wf/env-check.sh` (about 4 minutes): the stack and the forge rules.
-- `wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` (all: about 13 minutes): the hook, the jail, mount, apply, setup, task, status, the CI components.
+- `wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|package|all` (all: about 13 minutes): the hook, the jail, mount, apply, setup, task, status, the CI components.
 - `wf/phase2-check.sh github` (20 to 40 minutes by the connection, live on a throwaway GitHub repository, not in `all`): needs network and the credentials of `wf/github-setup.sh`.
 - Never run two check groups at once: they share the scratch repositories. A regression run may be cut short when the user says so.
 - Benchmark: `wf/bench.sh prepare`, one operator session in the app, `wf/bench.sh collect`. Agents only; the operator is not measured.

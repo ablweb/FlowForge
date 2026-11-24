@@ -20,7 +20,20 @@ what each layer holds (mount and upgrade read it for the template files, the pac
 | `ci` | `core` + a host | the CI file (one job per component, from the language packs), the risk classes as CODEOWNERS and the forge's rules, auto-merge when the CI is green, class C through `land.sh` and `apply.sh`. No agents, no settings, no tasks repository. | GitHub: the operator's token. Nothing else. |
 | `agents` | `core` + `agents` + a host | all of the above, and the developer and reviewer agents with the pipeline hook, the review holds, the tasks | GitHub: the operator's token, two GitHub Apps, a tasks repository |
 
-A package is a profile on a host: `ci` or `agents`, on `github` or `forgejo`. The `ci` profile is the smaller product and the way in; `agents` adds to it.
+## The packages
+
+Three packages, each nested in the next, each a tarball built by `wf/package.sh` from `wf/layers.json` (`packages` there lists their layers):
+
+| Package | Layers | Profiles it holds | Files |
+|---|---|---|---|
+| `wf-ci` | `core`, `host-github`, `host-forgejo` | `ci` | 37 |
+| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 54 |
+| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample) | `ci`, `agents` | 86 |
+
+A user downloads one. Both hosts are in each (a few hundred lines), and the host is chosen when installing: `./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]`.
+The tarball is the tool kit: unpack it anywhere, the tools stay there and `install.sh` (which checks `git`, `jq`, `curl`, `python3` with `yaml`, and `bwrap` for the agents profile, then runs `mount.sh`) copies the
+template files of the profile and the host into the project. `PACKAGE` in the folder says which profiles the package holds: `wf-ci` refuses `--profile agents`. The archives are reproducible (the same commit gives the same bytes)
+and `SHA256SUMS` covers the three. The checks `PK1` to `PK3` (`phase2-check.sh package`) build them, check what each holds and does not hold, and install each on a project and use it from its own folder.
 
 ## Why layers
 
@@ -32,6 +45,7 @@ A package is a profile on a host: `ci` or `agents`, on `github` or `forgejo`. Th
 
 ## Not done yet
 
-- The builder: a script that writes the files of one package from `wf/layers.json` (tools and template) with its install step (`mount.sh`).
+- Moving a project from `ci` to `agents` later (installing the bigger package over it): `mount.sh` keeps existing files, so `wf.json` would need agents, policy and a tasks repository; a profile switch through `apply.sh`.
+- Publishing: where the tarballs go, and a version number that is not `git describe`.
 - `wf.yml` still holds the Forgejo stack's rules beside the defaults of every project; the Forgejo part belongs to `host-forgejo`.
 - The `ci` profile on Forgejo mounts and sets up (`setup.sh` skips the tasks repository) but is checked only on GitHub's side of `mount.sh` (checks M23 and M24), not live.

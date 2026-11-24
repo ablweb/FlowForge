@@ -31,7 +31,7 @@ A role may have a shell (`developer-shell`, rule 35). Claude Code has no per-age
 
 ## Checks
 
-`wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` runs without a model (`github` is the live group on GitHub, apart); CI runs for real on scratch repositories (91 rows, about 13 minutes,
+`wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|package|all` runs without a model (`github` is the live group on GitHub, apart); CI runs for real on scratch repositories (94 rows, about 13 minutes,
 `data/phase2-check-last.txt`). `wf/env-check.sh` covers the stack and the forge rules (76 rows, `data/env-check-last.txt`). Agents are checked live
 through the app: `wf/zone-probe.sh` (the zone) and an operator session in a mounted project (the benchmark `wf/bench.sh`, or a live run).
 

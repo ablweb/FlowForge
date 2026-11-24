@@ -6,6 +6,7 @@
 #   jail     the bubblewrap jail around the quick check
 #   mount    mount.sh and apply.sh on local projects (no forge)
 #   project  a non-sample project mounted, put on the forge (setup.sh) and its rules changed (apply.sh)
+#   package  the three packages built from wf/layers.json and installed on projects (offline)
 #   github   the GitHub host on a throwaway repository, live (network, credentials, CI minutes); not part of all
 # Rows use the helpers of env-check.sh. Agents are checked through the app: wf/zone-probe.sh (restrictions), wf/bench.sh (benchmark).
 GROUP=${1:-all}
@@ -537,7 +538,7 @@ scenario_mount() {
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]); L = json.load(open(root / "wf/layers.json")); covered = []; entries = []
 for k, v in L.items():
-    if k != "profiles":
+    if k not in ("profiles", "packages"):
         entries += ["template/" + f for f in v.get("template", []) + v.get("sources", [])] + v.get("tools", [])
 files = [str(f.relative_to(root)) for d in ("template", "wf", "packs") for f in (root / d).rglob("*") if f.is_file() and "__pycache__" not in f.parts]
 orphans = [f for f in sorted(files) if not any(f == c or f.startswith(c + "/") for c in entries)]
@@ -545,7 +546,7 @@ absent = [c for c in entries if not (root / c).exists()]
 print(" ".join(["(in no layer) " + f for f in orphans] + ["(not there) " + c for c in absent]))
 PY
 )
-  [ -z "$miss" ] && pass M24 "wf/layers.json: every file of template/, wf/ and packs/ belongs to a layer, and every file a layer names exists (the packages are built from it)" "$(jq -r '[keys[] | select(. != "profiles")] | join(" ")' "$WF_ROOT/wf/layers.json")" || fail M24 "layers manifest" "$miss"
+  [ -z "$miss" ] && pass M24 "wf/layers.json: every file of template/, wf/ and packs/ belongs to a layer, and every file a layer names exists (the packages are built from it)" "$(jq -r '[keys[] | select(. != "profiles" and . != "packages")] | join(" ")' "$WF_ROOT/wf/layers.json")" || fail M24 "layers manifest" "$miss"
   local SP=$W/shellproj wt hk bad= o
   rm -rf "$SP"; mkdir -p "$SP/src" "$SP/docs"; printf 'x\n' >"$SP/docs/n.md"; git -C "$SP" init -q -b main
   "$WF_ROOT/wf/mount.sh" "$SP" owner/shellp --host github >/dev/null 2>&1
@@ -802,6 +803,41 @@ scenario_github() {
   mv "$bak"/notify-* "$STATE"/ 2>/dev/null; rm -rf "$bak"
 }
 
+# ---------------------------------------------------------------- package (the three packages built from wf/layers.json, installed on a project; offline)
+scenario_package() {
+  local D=$W/pkg v=check bad= p r t name proj o rc sums1 sums2 f
+  rm -rf "$D"; mkdir -p "$D/dist" "$D/dist2" "$D/x"
+  o=$("$WF_ROOT/wf/package.sh" --version $v --out "$D/dist" 2>&1); rc=$?
+  "$WF_ROOT/wf/package.sh" --version $v --out "$D/dist2" >/dev/null 2>&1
+  sums1=$(cat "$D/dist/SHA256SUMS" 2>/dev/null); sums2=$(cat "$D/dist2/SHA256SUMS" 2>/dev/null)
+  [ $rc = 0 ] && [ "$(ls "$D/dist"/wf-*.tar.gz | wc -l)" = 3 ] && (cd "$D/dist" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) && [ -n "$sums1" ] && [ "$sums1" = "$sums2" ] \
+    && pass PK1 "package.sh builds the three packages (ci, agents, full) from wf/layers.json with a SHA256SUMS that verifies; the same commit gives the same bytes" "$(oneline <<<"$o" | cut -c1-60)" || fail PK1 "package.sh" "rc=$rc $(oneline <<<"$o")"
+  for p in ci agents full; do mkdir -p "$D/x/$p"; tar -xzf "$D/dist/wf-$p-$v.tar.gz" -C "$D/x/$p" --strip-components=1; done
+  has() { [ -e "$D/x/$1/$2" ]; }   # PACKAGE PATH
+  for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE; do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
+  for f in template/.claude/agents/developer.md template/.claude/hooks/agent-done.sh template/.claude/hooks/jail.sh template/.claude/hooks/agent-bash.sh wf/task.sh wf/approve.sh; do has ci $f && bad+=" ci:has:$f"; for p in agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
+  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh sample-app/Makefile tasks-repo/README.md; do for p in ci agents; do has $p $f && bad+=" $p:has:$f"; done; has full $f || bad+=" full:missing:$f"; done
+  [ "$(sed -n 's/^profiles=//p' "$D/x/ci/PACKAGE")" = ci ] && [ "$(sed -n 's/^profiles=//p' "$D/x/agents/PACKAGE")" = "ci agents" ] && [ "$(sed -n 's/^profiles=//p' "$D/x/full/PACKAGE")" = "ci agents" ] || bad+=" PACKAGE-profiles"
+  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts; full adds the checks, the benchmark and the sample" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
+  bad=
+  for p in ci agents full; do   # each package installed on a project, and used from its own folder (the repository is not on its path)
+    proj=$D/proj-$p; rm -rf "$proj"; mkdir -p "$proj/src"; printf '"""m"""\n' >"$proj/src/m.py"; printf 'x\n' >"$proj/requirements.txt"; git -C "$proj" init -q -b main
+    t=agents; [ $p = ci ] && t=ci
+    o=$("$D/x/$p/install.sh" "$proj" owner/pk-$p --host github 2>&1); rc=$?
+    [ $rc = 0 ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = $t ] || bad+=" $p:install(rc=$rc $(oneline <<<"$o" | cut -c1-80))"
+    [ "$t" = agents ] && { [ -e "$proj/.claude/agents/developer.md" ] && [ -e "$proj/.claude/settings.json" ] || bad+=" $p:agent-files"; } || { [ ! -e "$proj/.claude/agents" ] && [ ! -e "$proj/CLAUDE.md" ] || bad+=" $p:unwanted-agent-files"; }
+    python3 "$D/x/$p/wf/cfg.py" check "$proj" >/dev/null 2>&1 || bad+=" $p:cfg-check"
+    o=$("$D/x/$p/wf/apply.sh" "$proj" '.risk.B.paths += ["lib/**"]' --local 2>&1) || bad+=" $p:apply($(oneline <<<"$o" | cut -c1-60))"
+    o=$("$D/x/$p/wf/upgrade.sh" "$proj" 2>&1) || bad+=" $p:upgrade($(oneline <<<"$o" | cut -c1-60))"
+    o=$("$D/x/$p/wf/status.sh" "$proj" 2>&1); grep -qi 'no such file\|command not found' <<<"$o" && bad+=" $p:status($(grep -i 'no such file\|command not found' <<<"$o" | head -1 | cut -c1-80))"
+  done
+  o=$("$D/x/ci/install.sh" "$D/proj-ci2" owner/x --host github --profile agents 2>&1); rc=$?
+  [ $rc = 2 ] && grep -q 'holds the profile' <<<"$o" || bad+=" ci-refuses-agents(rc=$rc)"
+  mkdir -p "$D/proj-h"; git -C "$D/proj-h" init -q; o=$("$D/x/agents/install.sh" "$D/proj-h" owner/x 2>&1); rc=$?; [ $rc = 2 ] && grep -q -- '--host' <<<"$o" || bad+=" host-required(rc=$rc)"
+  mkdir -p "$D/proj-c"; git -C "$D/proj-c" init -q; "$D/x/agents/install.sh" "$D/proj-c" owner/x --host forgejo --profile ci >/dev/null 2>&1 && [ "$(jq -r .profile "$D/proj-c/.claude/wf.json")" = ci ] && [ ! -e "$D/proj-c/.claude/agents" ] || bad+=" agents-package-ci-profile"
+  [ -z "$bad" ] && pass PK3 "each package installs on a project from its own folder: the profile it holds by default (ci, agents, agents), the config checks, apply.sh and upgrade.sh and status.sh run without a file of another package; ci refuses the agents profile, a missing --host is refused, the agents package also installs the ci profile" "$(ls "$D/x" | tr '\n' ' ')" || fail PK3 "install from the packages" "$bad"
+}
+
 case $GROUP in
   jail) scenario_jail;;
   hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; };;
@@ -812,8 +848,9 @@ case $GROUP in
   mount) scenario_mount;;
   project) scenario_project;;
   github) scenario_github;;
-  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; scenario_hookpar; }; scenario_mount; scenario_project; scenario_components;;
-  *) echo "usage: phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|github|all" >&2; exit 2;;
+  package) scenario_package;;
+  all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; scenario_hookpar; }; scenario_mount; scenario_project; scenario_components; scenario_package;;
+  *) echo "usage: phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|package|github|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch
 print_table

@@ -37,6 +37,8 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
 | | `mount.sh` | (`--host forgejo|github`, `--profile agents|ci`) gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
 | | `layers.json` | what each layer holds and which layers a profile has (read by `mount.sh` and `upgrade.sh`; the packages are built from it) |
+| | `install.sh` | the installer of a package: checks the tools, refuses a profile the package does not hold, runs `mount.sh --host H --profile P`; it is copied to the root of each package |
+| | `package.sh` | builds the three packages as reproducible tarballs with a `SHA256SUMS` from `layers.json` (`--version`, `--out`) |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
 | | `github-setup.sh` | the GitHub counterpart of `setup.sh` for a project mounted with `--host github`: the two repositories must exist (empty is fine); sets squash only with auto-merge, the ruleset (code owner review; `ci` and `wf/review` required, each pinned to its App; the operator on the bypass list), the labels, and pushes the history when the repository is empty |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
@@ -49,7 +51,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
 | Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
 | | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (91 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer, the packages (94 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app (`zone-probe.sh prepare|verify CHECKOUT [shell]`: with `shell` the probes of a shell role): the agent zone; the benchmark |
 
 `Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 18 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.

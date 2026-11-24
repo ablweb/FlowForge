@@ -67,7 +67,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **forge tool** | `.claude/hooks/forge`: a fixed list of verbs per role (`dev`, `review`, `operator`) through which the hook and the operator's scripts reach the forge. Never an agent. |
 | **layer** | A part of the project that ships on its own: `core`, `agents`, one per host, and `lab` (`wf/layers.json`). See [packaging.md](packaging.md). |
 | **profile** | What a mounted project gets: `agents` (the default: the pipeline and the agents) or `ci` (the CI and the risk classes alone, no agents, no tasks repository). `profile` in `.claude/wf.json`; `mount.sh --profile`. |
-| **package** | The files of the layers of a profile and a host, as a user installs them. Not built yet: see [packaging.md](packaging.md). |
+| **package** | A tarball a user downloads: `wf-ci`, `wf-agents` or `wf-full` (each holds the one before it), built by `wf/package.sh` from `wf/layers.json`, installed with its `install.sh --host github|forgejo`. See [packaging.md](packaging.md). |
 | **host** | The kind of forge a project is on (`forge.host` of `.claude/wf.json`: `forgejo`, the default, or `github`). Its file `.claude/hooks/host-<name>.sh` does every verb of the forge tool that is not plain git. The stack scripts (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `seed-tasks.sh`, `bench.sh`) are Forgejo's own; `github-setup.sh` is GitHub's. |
 | **GitHub App** | The bots of a project on GitHub: `wf-dev` (pushes, PRs, auto-merge, tasks) and `wf-review` (the review check). Their keys and installation ids are in `github/` of the state folder, and the hook asks GitHub for an installation token (an hour) when it needs one. The operator is the user's own account, with a fine-grained token. |
 | **review check** | `wf/review` on GitHub: a check on the PR's head made only by the `wf-review` App (the ruleset pins it to that App). In progress while a review is pending, success when none is, failure after request-changes; it holds the merge where Forgejo's review request does. A new head has its own check, which takes the pending reviews over. |
@@ -134,7 +134,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (91 rows, about 13 minutes). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (94 rows, about 13 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project, `K` CI component, `GH` the GitHub host. |
 | **`github` group** | `wf/phase2-check.sh github`: the GitHub host on a throwaway repository (name `wf-spike…`, in `github/check-repo` of the state folder), live: network, the credentials of `github-setup.sh`, CI minutes. Not part of `all`. Scenarios run two at a time (`GH_PARALLEL`). A connection to GitHub that fails is retried by the host; the group does not run when too many fail. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |

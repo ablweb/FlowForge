@@ -15,7 +15,13 @@
       "wf/lib.sh",
       "wf/wf.yml",
       "wf/layers.json",
-      "packs"
+      "packs",
+      "wf/install.sh",
+      "README.md",
+      "docs/GLOSSARY.md",
+      "docs/COMPONENTS.md",
+      "docs/RULES.md",
+      "docs/packaging.md"
     ]
   },
   "agents": {
@@ -77,7 +83,8 @@
       "wf/dsl-check.py",
       "wf/tasks",
       "sample-app",
-      "tasks-repo"
+      "tasks-repo",
+      "wf/package.sh"
     ]
   },
   "profiles": {
@@ -87,6 +94,26 @@
     "agents": [
       "core",
       "agents"
+    ]
+  },
+  "packages": {
+    "ci": [
+      "core",
+      "host-github",
+      "host-forgejo"
+    ],
+    "agents": [
+      "core",
+      "host-github",
+      "host-forgejo",
+      "agents"
+    ],
+    "full": [
+      "core",
+      "host-github",
+      "host-forgejo",
+      "agents",
+      "lab"
     ]
   }
 }

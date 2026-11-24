@@ -1,5 +1,5 @@
 # Declarative workflow configuration. Read by wf/cfg.py, applied by wf/bootstrap.sh (idempotent).
-# Forgejo only for now; the same shape is meant to drive a GitHub bootstrap later.
+# Forgejo's stack and rules. A project on GitHub uses only the defaults below (risk, agents, policy, ci) and `repos.tasks.labels`: wf/github-setup.sh sets its repositories.
 
 forgejo:
   port: 3100

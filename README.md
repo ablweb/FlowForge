@@ -1,8 +1,8 @@
 # workflow
 
-A local Forgejo environment for testing a CI/CD workflow template that is mounted on an existing project:
+A local Forgejo environment (and, since 2026-11, a GitHub host) for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 88 rows, about 15 minutes; `wf/env-check.sh`: 76 rows, about 5 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 88 rows, about 13 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -26,13 +26,22 @@ make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 (SMTP :1025) and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (8 s)
-make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 20 minutes)
+make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 17 minutes)
 make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
 
 The stack stops on reboot: `wf/forgejo.sh up`. Mailpit also needs `docker.io/axllent/mailpit` pulled once. The hook sends its word (merged, needs a review, stopped) to the channels of `~/.local/state/wf/run`: after `make up` the local receiver and Mailpit; `wf/notify.sh discord URL` and `wf/notify.sh email TO [--smtp URL --user USER]` set a real Discord webhook and a real mailbox (`show`, `test` and `off` too). Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600,
 outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as USER] ...` use them.
+
+## On GitHub instead of Forgejo
+
+`wf/mount.sh PROJECT OWNER/APP --host github` (the CI file goes to `.github/workflows`, CODEOWNERS names the repository's owner), then `wf/github-setup.sh PROJECT`.
+You create the two repositories (empty is fine; a public one, or a paid plan: a free private repository enforces no ruleset), two GitHub Apps (`wf-dev`: Contents,
+Pull requests, Issues read and write, Actions and Checks read; `wf-review`: Pull requests and Checks write, Contents read), install both on both repositories, and a
+fine-grained token of your account for both repositories (Administration, Contents, Pull requests, Issues, Workflows, Actions and Checks). The credentials go to
+`~/.local/state/wf/run/github/` (`operator.token`, `dev.app` and `review.app` with `APP_ID` and `INST_ID`, `dev.pem`, `review.pem`). The operator's tools and the hook then work as on
+Forgejo. The live check is `wf/phase2-check.sh github` (needs `github/check-repo`: owner/wf-spike…).
 
 ## Using the workflow (operator)
 

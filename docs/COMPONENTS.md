@@ -37,6 +37,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
 | | `mount.sh` | gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
+| | `github-setup.sh` | the GitHub counterpart of `setup.sh` for a project mounted with `--host github`: the two repositories must exist (empty is fine); sets squash only with auto-merge, the ruleset (code owner review; `ci` and `wf/review` required, each pinned to its App; the operator on the bypass list), the labels, and pushes the history when the repository is empty |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
 | | `upgrade.sh` | reports the template files that differ from `template/`; `--apply` replaces and lands them through `apply.sh` |
 | | `task.sh` | `new` (needs a `--target`; the risk label follows from it; a class B task gets its review labels from the operator policy, with `--review`, `--no-review`, `--high-risk`; prints the developer's prompt), `prompt N`, `list` |
@@ -45,12 +46,12 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `waive.sh` | an exception: the operator drops a PR's pending review request, then wakes the pipeline: updates a branch that fell behind, merges now if CI is green, else schedules the merge again |
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
-| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s) |
+| Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
 | | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (88 rows, about 15 minutes) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (88 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 20 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 17 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 
@@ -67,6 +68,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | `.claude/hooks/before-agent.sh` | `PreToolUse` on Agent, timeout 60 s: the forge's `main` into the checkout before a worktree is cut |
 | `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`, `operator`). It keeps the git verbs (`sync`, `push`, `fetch-main`) and hands every other verb to the host file. Called by the hook and by the operator's scripts (`approve.sh`, `waive.sh`, `land.sh`, `task.sh`, `status.sh`, `apply.sh`) |
 | `.claude/hooks/host-forgejo.sh` | the host file of a Forgejo forge: `h_<role>_<verb>` for `pr-open`, `automerge`, `update-branch`, `review-request`, `approve`, `ci-log`, `task-*`, … The operator's verbs answer in one JSON shape on every host (`pr-json`, `pr-list`, `reviews`, `task-list`, `ci-state`) |
+| `.claude/hooks/host-github.sh` | the host file of github.com: the same verbs and JSON answers. The Apps' installation tokens (kept until two minutes before they end), the check `wf/review` (`rv_*`: one run per commit, carried to a new head), auto-merge by GraphQL, update-branch (waits for the new head), CI state and log from check runs. A connection that fails is tried again (a GET always, another method only when the connection was never made), a rate limit answer is waited out |
 | `.claude/hooks/jail.sh` | bubblewrap around the quick check, the formatter and the architecture model |
 | `.claude/hooks/model.py` | `ci.model` by default: the architecture model of the code (`docs/architecture.generated.dsl`), deterministic, from the class B files, in the languages of its readers |
 | `.claude/hooks/readers/` | the readers `mount.sh` copied from the language packs, one per language of the project |

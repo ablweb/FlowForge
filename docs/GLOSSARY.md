@@ -64,7 +64,9 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **pipeline** | What starts by itself when an agent finishes: commit, sync, the quick check in a jail, push, PR, scheduled merge, CI, review packet, review, merge. |
 | **pipeline hook** | `.claude/hooks/agent-done.sh` in the project: the program that runs the pipeline when a subagent finishes. |
 | **forge tool** | `.claude/hooks/forge`: a fixed list of verbs per role (`dev`, `review`, `operator`) through which the hook and the operator's scripts reach the forge. Never an agent. |
-| **host** | The kind of forge a project is on (`forge.host` of `.claude/wf.json`, default `forgejo`). Its file `.claude/hooks/host-<name>.sh` does every verb of the forge tool that is not plain git; the stack scripts (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `seed-tasks.sh`, `bench.sh`) are Forgejo's own. |
+| **host** | The kind of forge a project is on (`forge.host` of `.claude/wf.json`: `forgejo`, the default, or `github`). Its file `.claude/hooks/host-<name>.sh` does every verb of the forge tool that is not plain git. The stack scripts (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `seed-tasks.sh`, `bench.sh`) are Forgejo's own; `github-setup.sh` is GitHub's. |
+| **GitHub App** | The bots of a project on GitHub: `wf-dev` (pushes, PRs, auto-merge, tasks) and `wf-review` (the review check). Their keys and installation ids are in `github/` of the state folder, and the hook asks GitHub for an installation token (an hour) when it needs one. The operator is the user's own account, with a fine-grained token. |
+| **review check** | `wf/review` on GitHub: a check on the PR's head made only by the `wf-review` App (the ruleset pins it to that App). In progress while a review is pending, success when none is, failure after request-changes; it holds the merge where Forgejo's review request does. A new head has its own check, which takes the pending reviews over. |
 | **hook** | A command Claude Code runs on an event. It runs on the host, with no restriction of its own. The event used here is `SubagentStop`. |
 | **feedback** | A hook refusing to let an agent finish and sending it the reason (exit code 2). The agent continues. |
 | **strike** | One round of feedback. After 5 the hook gives up and tells the operator. Counted per agent in the state folder. |
@@ -127,9 +129,10 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 
 | Term | Meaning |
 |---|---|
-| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 5 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (88 rows, about 15 minutes). |
-| **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project. |
+| **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (88 rows, about 13 minutes). |
+| **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project, `K` CI component, `GH` the GitHub host. |
+| **`github` group** | `wf/phase2-check.sh github`: the GitHub host on a throwaway repository (name `wf-spike…`, in `github/check-repo` of the state folder), live: network, the credentials of `github-setup.sh`, CI minutes. Not part of `all`. Scenarios run two at a time (`GH_PARALLEL`). A connection to GitHub that fails is retried by the host; the group does not run when too many fail. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |
 | **probe** | A test where an agent is asked to attempt something forbidden; the effect is checked from outside. |
 

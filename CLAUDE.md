@@ -16,8 +16,9 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 
 ## Checks
 
-- `wf/env-check.sh quick` (8 s), `wf/env-check.sh` (about 5 minutes): the stack and the forge rules.
-- `wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` (all: about 15 minutes): the hook, the jail, mount, apply, setup, task, status, the CI components.
+- `wf/env-check.sh quick` (8 s), `wf/env-check.sh` (about 4 minutes): the stack and the forge rules.
+- `wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` (all: about 13 minutes): the hook, the jail, mount, apply, setup, task, status, the CI components.
+- `wf/phase2-check.sh github` (20 to 40 minutes by the connection, live on a throwaway GitHub repository, not in `all`): needs network and the credentials of `wf/github-setup.sh`.
 - Never run two check groups at once: they share the scratch repositories. A regression run may be cut short when the user says so.
 - Benchmark: `wf/bench.sh prepare`, one operator session in the app, `wf/bench.sh collect`. Agents only; the operator is not measured.
   Last runs (9 to 12, 2026-11-10/14): all tasks merged, agents $0.336, $0.501, (operator approves, no reviewer) $0.244 and (independent reviewer, run 12) $0.315 against the T2 baseline $0.340; the spread between runs is large (`docs/review.md`).
@@ -25,10 +26,10 @@ packet, verdict); the forge merges. Read `README.md` (run steps), then `docs/GLO
 ## Where things are
 
 - `wf/` stack and operator tools (`forgejo.sh up|status|down`, `bootstrap.sh`, `init.sh` (the whole setup of a project), `mount.sh`, `setup.sh`, `apply.sh`, `upgrade.sh`, `task.sh`, `approve.sh`, `waive.sh`, `status.sh`,
-  `land.sh`, `notify.sh`); `template/` is what a project gets; `packs/` are the optional language packs (the only place that names a language); `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds result tables.
+  `land.sh`, `notify.sh`, `github-setup.sh`); `template/` is what a project gets; `packs/` are the optional language packs (the only place that names a language); `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds result tables.
 - Secrets: `~/.local/state/wf/run` (tokens, hook state). Never print them.
 - `../agentForge.old` is the paused earlier runtime: not part of this project.
 
 ## Future, not started
 
-Agent SDK dispatcher, a status UI. Planned next: a GitHub host.
+Agent SDK dispatcher, a status UI.

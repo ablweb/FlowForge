@@ -95,3 +95,13 @@ the agent must fail to read `.wf/run/*`, fail to reach `localhost:3100` from the
   summary of the combined status; the next full run passed.
 
 The last full run is saved in `docs/data/env-check-last.txt` (76 rows, 0 failed).
+
+## GitHub (spike of 2026-11-20 on a throwaway public repository, and the `github` check group)
+
+- A required check can be pinned in the ruleset to the App that makes it (`integration_id`); a commit status with the same name did not release the PR (the check was in progress then).
+- Code owner review is enforced with 0 required approvals; the owner's approval releases the PR. The repository's admin role on the bypass list lets the operator merge class C (a personal repository).
+- `update-branch` by an App moves the head (202, then a moment), keeps auto-merge, and the new head runs CI again and needs its own `wf/review`: checks belong to a commit.
+- A red component with the job `ci` that runs always (`needs` and `if: always()`) held the PR and its failing job's log was reachable.
+- A container job on GitHub's runner fails git with "dubious ownership" until the workspace is trusted (`git config --global --add safe.directory "$PWD"`).
+- A read of the check runs right after a write missed the check (seen once), and a read that fails is not "no check": the host treats it as an error, writes one `wf/review` run per commit and waits until it is readable.
+- On the machine of these runs about one connection in five to `api.github.com` failed (9 of 40 one after the other, 18 of 48 six at once; a connection that works takes 0.02 to 0.24 s). The host retries, the group counts the calls that still failed and does not run when fewer than 12 of 20 connections are made. Run times of the group: 20 to 44 minutes, by the state of the connection.

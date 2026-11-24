@@ -204,13 +204,18 @@ def check(p, directory=None):
 
 
 def codeowners(p):
+    """CODEOWNERS of a project. Forgejo: each line is a Go regex followed by owners. GitHub: gitignore-style paths anchored at the root; the
+    operator is the owner of the repository (its GitHub login), whose approval the ruleset's code owner review waits for."""
+    github = (p.get("forge") or {}).get("host") == "github"
+    owner = (p.get("app") or "/").split("/")[0]
     lines = ["# Generated from the risk classes of .claude/wf.json (wf/apply.sh). Do not edit by hand.",
-             "# Forgejo flavour: each line is a Go regex followed by owners.", ""]
+             "# GitHub flavour: paths from the root, owners are logins." if github else "# Forgejo flavour: each line is a Go regex followed by owners.", ""]
     for cls, spec in p["risk"].items():
         if not spec.get("approver"):
             continue
+        who = owner if github and spec["approver"] == "operator" else spec["approver"]
         lines.append(f"# class {cls}: {spec.get('description', '')}")
-        lines += [f"{glob_to_regex(g)} @{spec['approver']}" for g in spec["paths"]]
+        lines += [f"/{g.lstrip('/')} @{who}" if github else f"{glob_to_regex(g)} @{who}" for g in spec["paths"]]
         lines.append("")
     return "\n".join(lines)
 

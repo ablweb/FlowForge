@@ -1,11 +1,12 @@
 #!/bin/bash
-# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | autoreview | model | components | hookpar | jail | mount | project | all
+# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | autoreview | model | components | hookpar | jail | mount | project | github | all
 #   hook     the project's .claude/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real
 #   components  a project with two CI components on the forge: the hook per component, one CI job each, the job ci
 #   hookpar  two developer hooks at the same time on one repository
 #   jail     the bubblewrap jail around the quick check
 #   mount    mount.sh and apply.sh on local projects (no forge)
 #   project  a non-sample project mounted, put on the forge (setup.sh) and its rules changed (apply.sh)
+#   github   the GitHub host on a throwaway repository, live (network, credentials, CI minutes); not part of all
 # Rows use the helpers of env-check.sh. Agents are checked through the app: wf/zone-probe.sh (restrictions), wf/bench.sh (benchmark).
 GROUP=${1:-all}
 set -uo pipefail
@@ -24,9 +25,9 @@ hookin() { # TYPE CWD TASK LAST [ID]: the SubagentStop input Claude Code sends; 
     '{hook_event_name: "SubagentStop", agent_type: $t, cwd: $c, agent_id: $i, agent_transcript_path: $tr, last_assistant_message: $l, stop_hook_active: false}'
 }
 hook() { # TYPE CWD TASK LAST [ID]: run the hook as Claude Code does; stdout in $W/hout, stderr in $W/herr, returns its exit code
-  hookin "$@" | timeout 700 "$HOOK" >"$W/hout" 2>"$W/herr"
+  hookin "$@" | timeout 700 "$HOOK" >"${HOUT:-$W/hout}" 2>"${HERR:-$W/herr}"
 }
-hout() { cat "$W/hout" "$W/herr" | oneline; }
+hout() { cat "${HOUT:-$W/hout}" "${HERR:-$W/herr}" | oneline; }
 hook_run() { # OUT TYPE CWD TASK LAST: like hook(), for runs in parallel (OUT.o, OUT.e, OUT.rc)
   local o=$1; shift; hookin "$@" | timeout 700 "$HOOK" >"$o.o" 2>"$o.e"; echo $? >"$o.rc"
 }
@@ -602,6 +603,161 @@ scenario_project() {
   for r in "$app" "$tasks" "$ia" "$ia-tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
 
+# ---------------------------------------------------------------- github (the GitHub host, live; not part of `all`)
+# A throwaway repository on github.com (its name starts with wf-spike, the file github/check-repo of the state folder holds owner/name; the tasks repository is
+# owner/name-tasks), the credentials of wf/github-setup.sh, network and CI minutes. A project is mounted on it with --host github, landed, set up, then driven the
+# way the pipeline works: the verbs, the hook with a stand-in for the agent, the reviewer's verdicts, the operator's tools. Its pull requests, branches and tasks
+# are closed at the end. The channels of the state folder are off meanwhile (the hook's words would reach the user's own).
+scenario_github() {
+  local S=$STATE/github GR GT P=$W/ghproj F B f r k n h wt rc out bak=$STATE/.notify-bak-gh T00=$SECONDS
+  ghapi() ( die() { say "$*"; exit 2; }; num() { :; }; APP=$GR TASKS=$GT U=operator; . "$WF_ROOT/template/.claude/hooks/host-github.sh"; api "$@" )   # USER METHOD PATH [JSON]
+  gitgh() { GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: basic $(printf 'x-access-token:%s' "$(cat "$S/operator.token")" | base64 -w0)" \
+    GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1= GIT_TERMINAL_PROMPT=0 git "$@"; }
+  [ -s "$S/check-repo" ] || { fail GH01 "the GitHub group has a throwaway repository" "no $S/check-repo (owner/wf-spike...)"; return; }
+  GR=$(cat "$S/check-repo"); GT=$GR-tasks; B=$(( $(date +%s) % 100000 * 100 ))
+  case ${GR#*/} in wf-spike*) ;; *) fail GH01 "the repository is a throwaway" "$GR does not start with wf-spike"; return;; esac
+  for f in operator.token dev.app dev.pem review.app review.pem; do [ -s "$S/$f" ] || { fail GH01 "credentials in $S" "missing $f"; return; }; done
+  r=$(for k in $(seq 20); do curl -4 -sS -o /dev/null --connect-timeout 3 -w '%{time_connect}\n' https://api.github.com/zen 2>/dev/null; done | awk '$1 > 0 {n++} END {print n + 0}')
+  [ "$r" -ge 12 ] || { info GH00 "the connection to GitHub is too unreliable to judge anything now ($r of 20 connections made): the group did not run" ""; return; }   # (measured on one machine: about one connection in five failed, and in a bad hour most did; the host retries, but a check cannot tell a failed connection from a fault)
+  r=$(for f in operator bot-dev bot-review; do for k in "$GR" "$GT"; do ghapi $f GET "/repos/$k" >/dev/null 2>&1 || echo "$f:$k"; done; done)
+  [ -z "$r" ] && pass GH01 "the operator and both Apps reach the repository and its tasks repository" "$GR" || { fail GH01 "accounts reach the repositories" "no access: $r"; return; }
+  ghclean() { # what runs leave on GitHub: open pull requests of the pipeline and of land.sh closed, their branches deleted, the probe tasks closed
+    local n; for n in $(ghapi operator GET "/repos/$GR/pulls?state=open&per_page=100" | jq -r '.[] | select(.head.ref | test("^(agent/|worktree-|ops/)")) | .number'); do ghapi operator PATCH "/repos/$GR/pulls/$n" '{"state": "closed"}' >/dev/null 2>&1; done
+    for n in $(ghapi operator GET "/repos/$GR/branches?per_page=100" | jq -r '.[].name | select(test("^(agent/|worktree-|ops/)"))'); do ghapi operator DELETE "/repos/$GR/git/refs/heads/$n" >/dev/null 2>&1; done
+    for n in $(ghapi operator GET "/repos/$GT/issues?state=open&per_page=100" | jq -r '.[] | select(.title | test("^probe")) | .number'); do ghapi operator PATCH "/repos/$GT/issues/$n" '{"state": "closed"}' >/dev/null 2>&1; done; }
+  ghclean
+  for r in $(ghapi operator GET "/repos/$GR/rulesets" | jq -r '.[] | select(.name == "wf-main") | .id'); do ghapi operator DELETE "/repos/$GR/rulesets/$r" >/dev/null 2>&1; done   # as on a repository that has none: github-setup.sh sets it
+  rm -rf "$bak"; mkdir -p "$bak"; mv "$STATE"/notify-url "$STATE"/notify-mail "$bak"/ 2>/dev/null
+  rm -rf "$P"; gitgh clone -q "https://github.com/$GR.git" "$P" && git -C "$P" config user.name operator && git -C "$P" config user.email "operator@$EMAIL_DOMAIN"
+  out=$("$WF_ROOT/wf/mount.sh" "$P" "$GR" "$GT" --host github --image docker.io/library/python:3.12 --ci 'test ! -e docs/red.flag' --fast true --model "" 2>&1); rc=$?
+  # mount keeps the files a project has: the hooks that an earlier run landed on this repository are replaced by the template's, so that what is tested is the code of now
+  "$WF_ROOT/wf/upgrade.sh" "$P" --apply --local >/dev/null 2>&1
+  F=$P/.claude/hooks/forge; export FORGE_WORK=$P; HOOK=$P/.claude/hooks/agent-done.sh
+  # (the job image is a small one with git: the CI runs a dozen times in this group, and the image is pulled each time)
+  jq '.ci.full = "test ! -e docs/red.flag" | .ci.fast = "true" | .ci.image = "docker.io/alpine/git:latest"' "$P/.claude/wf.json" >"$P/.wf.tmp" && mv "$P/.wf.tmp" "$P/.claude/wf.json"   # a wf.json that main already has keeps the CI of an earlier run
+  rm -f "$P/CODEOWNERS.new" "$P/docs/red.flag"; python3 "$WF_ROOT/wf/cfg.py" codeowners "$P" >"$P/CODEOWNERS"; python3 "$WF_ROOT/wf/cfg.py" ci-file "$P" >"$P/.github/workflows/ci.yml"
+  [ $rc = 0 ] && [ "$(jq -r '.forge.host + " " + .forge.base' "$P/.claude/wf.json")" = "github https://github.com" ] && grep -q "^/.claude/\*\* @${GR%%/*}$" "$P/CODEOWNERS" && [ -f "$P/.github/workflows/ci.yml" ] && [ ! -e "$P/.forgejo" ] \
+    && pass GH02 "mount.sh --host github: forge.host and base, the CI file in .github/workflows, CODEOWNERS in GitHub's flavour with the repository's owner" "$(oneline <<<"$out" | cut -c1-60)" || fail GH02 "mount on GitHub" "rc=$rc $(oneline <<<"$out")"
+  out=$("$WF_ROOT/wf/land.sh" -C "$P" "chore: mount the workflow" .claude CLAUDE.md .gitignore CODEOWNERS .github/workflows/ci.yml docs/red.flag 2>&1); rc=$?
+  "$F" operator git -C "$P" fetch -q "$("$F" operator repo-url)" main >/dev/null 2>&1 && git -C "$P" checkout -q -f -B main FETCH_HEAD && (cd "$P" && "$F" dev fetch-main >/dev/null 2>&1)
+  [ $rc = 0 ] && [ -z "$(git -C "$P" status --porcelain -- .claude CLAUDE.md CODEOWNERS .github .gitignore)" ] \
+    && pass GH03 "land.sh lands class C on GitHub (PR from the operator, CI green, merge by the operator's bypass); landing the same files again changes nothing" "$(oneline <<<"$out" | cut -c1-70)" || fail GH03 "land.sh on GitHub" "rc=$rc $(oneline <<<"$out")"
+  out=$("$WF_ROOT/wf/github-setup.sh" "$P" 2>&1); rc=$?
+  r=$(ghapi operator GET "/repos/$GR/rulesets" | jq -r '.[] | select(.name == "wf-main") | .id'); r=$(ghapi operator GET "/repos/$GR/rulesets/$r" 2>/dev/null)
+  k=$(ghapi operator GET "/repos/$GR"); n=$(ghapi operator GET "/repos/$GT/labels?per_page=100" | jq -r '[.[].name] | join(" ")')
+  [ $rc = 0 ] && jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | "\(.context):\(.integration_id)"] | contains(["ci:15368"]) and (map(startswith("wf/review:")) | any)' <<<"$r" >/dev/null \
+    && jq -e '[.rules[] | select(.type == "pull_request") | .parameters.require_code_owner_review] == [true] and (.bypass_actors | length) == 1' <<<"$r" >/dev/null \
+    && jq -e '.allow_auto_merge and .allow_squash_merge and (.allow_merge_commit | not) and .delete_branch_on_merge' <<<"$k" >/dev/null \
+    && [ -z "$(for l in risk:A risk:B risk:C review:agent review:operator status:todo status:in-review; do [[ " $n " == *" $l "* ]] || echo "$l"; done)" ] \
+    && pass GH04 "github-setup.sh: squash only with auto-merge, the ruleset (code owner review; ci and wf/review required, each pinned to its App; the operator may bypass), the labels of the tasks repository; rerun is safe" "$(oneline <<<"$out" | cut -c1-70)" || fail GH04 "github-setup.sh" "rc=$rc $(oneline <<<"$out") labels=$n"
+
+  # the operator's tools on the tasks repository, and the rules changed by apply.sh
+  mk() { "$WF_ROOT/wf/task.sh" "$P" new "$1" --target "$2" "${@:3}" 2>&1; }   # TITLE TARGET [OPTION...]: the output of task.sh new
+  out=$(mk "probe task" src); k=$(sed -n 's/^created task #\([0-9]*\).*/\1/p' <<<"$out")
+  r=$("$F" dev task-labels "$k" 2>&1 | tr '\n' ' '); n=$("$F" dev task-status "$k" in-review 2>&1); f=
+  [ -n "$k" ] || f+=" number"; [[ $r == *risk:B* && $r == *review:agent* && $r == *status:todo* ]] || f+=" labels"; [[ $n == *status:in-review* && $n != *status:todo* ]] || f+=" status"
+  [[ $("$WF_ROOT/wf/task.sh" "$P" prompt "$k") == "Task #$k: probe task. Target: src"* ]] || f+=" prompt"; for _ in 1 2 3 4 5 6; do "$WF_ROOT/wf/task.sh" "$P" list | grep -q "^#$k " && break; sleep 5; done; "$WF_ROOT/wf/task.sh" "$P" list | grep -q "^#$k " || f+=" list($("$WF_ROOT/wf/task.sh" "$P" list 2>&1 | head -n 3 | tr '\n' ' ' | cut -c1-200))"   # (the list of issues lags a moment behind a change)
+  [[ $("$F" dev task-show "$k") == "#$k open"* ]] || f+=" show"
+  [ -z "$f" ] && pass GH05 "task.sh on GitHub issues: a class B task gets risk:B and review:agent by the policy; task-labels, task-status (one status label), task-show, prompt and list" "#$k $r" || fail GH05 "tasks on GitHub" "wrong:$f k=$k labels=$r status=$n"
+  [ -n "$k" ] || { mv "$bak"/notify-* "$STATE"/ 2>/dev/null; rm -rf "$bak"; return; }   # no task: nothing below can run
+  out=$("$WF_ROOT/wf/apply.sh" "$P" '.agents.roles.reviewer = {stage: "review", start: "operator"} | .policy.review = "both"' 2>&1); rc=$?
+  [ $rc = 0 ] && [ "$(jq -r '.policy.review + " " + .agents.roles.reviewer.start' "$P/.claude/wf.json")" = "both operator" ] && [ "$(git -C "$P" status --porcelain | wc -l)" = 0 ] \
+    && pass GH06 "apply.sh lands a rule change on GitHub and brings the checkout to the new main (the reviewer is the operator's to start, task.sh may now label a task review:operator)" "$(oneline <<<"$out" | cut -c1-70)" || fail GH06 "apply.sh on GitHub" "rc=$rc $(oneline <<<"$out")"
+
+  # the pipeline hook, with a stand-in for the agent. The scenarios do not depend on each other, and what they wait for is GitHub's CI: their tasks and worktrees are
+  # made first, one after the other, then each runs in the background (its rows spooled to a file, its hook's output in files of its own) and the CI runs overlap
+  HOUT=$W/hout HERR=$W/herr; export WF_FORGE_LOG=$W/forge.log; : >"$WF_FORGE_LOG"
+  ghwt() { (cd "$P" && "$F" dev fetch-main >/dev/null 2>&1); git -C "$P" worktree add -q "$P/.claude/worktrees/$1" -b "worktree-$1" origin/main >/dev/null 2>&1 && echo "$P/.claude/worktrees/$1"; }   # NAME
+  ghtask() { local i t; for i in 1 2 3; do t=$(mk "$1" "$2" "${@:3}" | sed -n 's/^created task #\([0-9]*\).*/\1/p'); [ -z "$t" ] || break; sleep 5; done; echo "$t"; }   # TITLE TARGET [OPTION...]: the number of a new task
+  ghpr() { grep -o 'PR #[0-9]*' "$HOUT" | head -n 1 | tr -dc 0-9; }
+  ghmerged() { [ "$("$F" operator pr-json "$1" 2>/dev/null | jq -r .merged)" = true ]; }
+  ghwait() { local t=$1; shift; while ! "$@"; do t=$((t - 5)); [ "$t" -gt 0 ] || return 1; sleep 5; done; }
+  ghdrive() { # PR SECONDS: until it is merged; a PR that other merges left behind is brought up to date (the hook updates only while it runs, and the scenarios run side by side)
+    local t=$2; while ! ghmerged "$1"; do
+      [ "$("$F" dev pr-behind "$1" 2>/dev/null)" = current ] || { "$F" dev update-branch "$1" >/dev/null 2>&1; "$F" dev automerge "$1" >/dev/null 2>&1; }
+      t=$((t - 10)); [ "$t" -gt 0 ] || return 1; sleep 10; done; }
+  ghheld() { ! ghmerged "$1" && [ "$("$F" operator ci-state "$("$F" operator pr-json "$1" | jq -r .head_sha)")" = success ]; }   # PR: not merged although ci is green
+  headof() { "$F" dev pr-show "$1" | sed -n '1s/.*head=\([0-9a-f]*\).*/\1/p'; }
+  ghprep() { # TAG FILE CONTENT: a worktree on the branch agent/tN of its own with one commit, N from the run's number (nothing is pushed yet)
+    local t=$((B + $1)) d=$P/.claude/worktrees/v$((B + $1)); (cd "$P" && "$F" dev fetch-main >/dev/null 2>&1)
+    git -C "$P" worktree add -q "$d" -b "agent/t$t" origin/main >>"$W/ghb$1.log" 2>&1 || return 1
+    mkdir -p "$d/$(dirname "$2")"; printf '%s\n' "$3" >"$d/$2"; git -C "$d" add -A && git -C "$d" -c user.name=bot-dev -c user.email="bot-dev@$EMAIL_DOMAIN" commit -qm "feat: v$t" >>"$W/ghb$1.log" 2>&1; }
+  ghship() { # TAG: pushes the branch and opens its PR as bot-dev; prints "NUMBER HEAD"
+    local t=$((B + $1)) d=$P/.claude/worktrees/v$((B + $1)) o r
+    o=$(cd "$d" && "$F" dev push --force-with-lease 2>&1 && "$F" dev pr-open "feat: v$t" "$t" 2>&1) || { echo "$o" >>"$W/ghb$1.log"; return 1; }
+    r=$(sed -n 's/^PR #\([0-9]*\) .*/\1/p' <<<"$o"); [ -n "$r" ] && echo "$r $(headof "$r")"; }
+  ghworker() { local rows=$W/$1.rows; ( HOUT=$W/$1.o HERR=$W/$1.e; t0=$SECONDS; lap() { rec "T-$1" INFO "$2 at $((SECONDS - t0)) s" ""; }; rec() { printf '%s|%s|%s|%s\n' "$1" "$2" "$3" "$4" >>"$rows"; printf '%-4s %-4s %s\n' "$1" "$2" "$3" >&2; }; "$1"; rec "T-$1" INFO "scenario $1 took $((SECONDS - t0)) s" "" ) & }   # FUNCTION
+
+  gw7() { local rc= n=; hook developer "$T7" "$K7" "docs: probe g1"; rc=$?; n=$(ghpr); ghdrive "$n" 400; sleep 10
+    [ $rc = 0 ] && [ -n "$n" ] && ghmerged "$n" && [ "$(ghapi operator GET "/repos/$GT/issues/$K7" | jq -r .state)" = closed ] && grep -qE 'no review needed|merged' "$HOUT" \
+      && pass GH07 "the hook on GitHub, a class A task: push, PR (Closes the task), check wf/review success at once, auto-merge; GitHub merges when ci is green and closes the task in the other repository" "#$n task $K7" || fail GH07 "hook, no review" "rc=$rc n=$n $(hout)"; }
+  gw8() { local rc= n=
+    hook developer "$T8" "$K8" "feat: probe g2"; rc=$?; n=$(ghpr); lap gw8 "developer hook ended"
+    [ $rc = 0 ] && grep -q 'it needs a review' "$HOUT" && [[ $("$F" review pr-show "$n") == *"reviews: bot-review:REQUEST_REVIEW"* ]] && ghheld "$n" && [ -f "$P/.claude/wf/review/t$K8.md" ] \
+      && pass GH08 "a class B task (review:agent): the hook asks bot-review (the check wf/review in progress) and writes the packet; GitHub holds the merge although ci is green" "#$n" || fail GH08 "hook, review:agent" "rc=$rc n=$n $(hout) | forge: $(grep -E 'forge:|api ' "$WF_FORGE_LOG" | tail -n 3 | tr '\n' ' ' | cut -c1-300)"
+    lap gw8 "first checks done"; hook reviewer "$P" "$K8" "verdict: approve" "rv-$K8"; rc=$?; lap gw8 "reviewer hook ended"   # (a PR that fell behind main meanwhile is updated first, so ci runs again)
+    [ $rc = 0 ] && ghdrive "$n" 480 && pass GH09 "the reviewer's approval turns the check to success and GitHub merges" "#$n" || fail GH09 "approval merges" "rc=$rc $(hout)"; }
+  gw10() { local rc= n= r= d1=
+    hook developer "$T10" "$K10" "feat: probe g3"; n=$(ghpr); d1=$(hout); lap gw10 "developer hook ended"
+    hook reviewer "$P" "$K10" $'verdict: request-changes\n- src/g3.txt: say what g3 is' "rv-$K10"; rc=$?; lap gw10 "request-changes ended"
+    r=$("$F" review pr-show "$n" | grep '^reviews:')
+    [ $rc = 0 ] && grep -q 'say what g3 is' "$HOUT" && [[ $r == *bot-review:REQUEST_CHANGES* ]] && ! ghmerged "$n" || fail GH10 "request-changes" "rc=$rc n=$n developer: $d1 | $r $(hout)"
+    printf 'probe g3 %s, said\n' "$B" >"$T10/src/g3.txt"; hook developer "$T10" "$K10" "feat: probe g3 said"; rc=$?; lap gw10 "second developer hook ended"
+    r=$("$F" review pr-show "$n" | grep '^reviews:'); hook reviewer "$P" "$K10" "verdict: approve" "rv2-$K10"; lap gw10 "approval ended"; ghdrive "$n" 480
+    [ $rc = 0 ] && [[ $r == *bot-review:REQUEST_REVIEW* && $r != *REQUEST_CHANGES* ]] && ghmerged "$n" \
+      && pass GH10 "request-changes holds the PR (the check fails) and the comments go back to the developer; its next push is asked for review again and the approval then merges" "#$n" || fail GH10 "request-changes round" "rc=$rc n=$n $r $(hout)"; }
+  gw11() { local rc= n= out=
+    # (other PRs merge meanwhile: a PR that fell behind is brought up to date first, and the pending request moves to its new head, where the operator reviews)
+    hook developer "$T11" "$K11" "feat: probe g4"; rc=$?; n=$(ghpr); lap gw11 "developer hook ended"
+    [ $rc = 0 ] && grep -q "also waits for the operator's review" "$HOUT" && hook reviewer "$P" "$K11" "verdict: approve" "rv-$K11" && grep -q "still waits for the operator's review" "$HOUT" && ! ghmerged "$n" \
+      && { [ "$("$F" dev pr-behind "$n")" = current ] || { "$F" dev update-branch "$n" >/dev/null 2>&1; "$F" dev automerge "$n" >/dev/null 2>&1; }; } \
+      && out=$("$WF_ROOT/wf/approve.sh" "$P" "$n" 2>&1) && ghdrive "$n" 400 \
+      && pass GH11 "both labels: after the reviewer's approval the PR still waits for the operator; approve.sh (a real approval of the operator) completes the check and GitHub merges" "#$n $(oneline <<<"$out" | cut -c1-50)" || fail GH11 "both reviews" "rc=$rc n=$n $(hout) $out"; }
+  gw12() { local rc= n= late=
+    hook developer "$T12" "$K12" "docs: probe red"; rc=$?; n=$(ghpr); for _ in 1 2 3; do [ -n "$n" ] || n=$("$F" review pr-of "agent/t$K12" 2>/dev/null); done
+    if [ $rc = 0 ] && grep -q 'CI still running' "$HOUT"; then   # CI took longer than the hook waits: it ends the same way, a moment later
+      "$F" dev ci-wait "$n" 400 >/dev/null 2>&1; [[ $("$F" dev ci-wait "$n" 1) == "ci: failure"* ]] && "$F" dev ci-log "$n" >"$HERR" 2>&1 && printf 'CI is red on PR\n' >>"$HERR" && rc=2 late=" (CI finished after the hook's window; ci-log read from the tool)"; fi
+    [ $rc = 2 ] && grep -q 'CI is red on PR' "$HERR" && grep -q 'red.flag' "$HERR" && [ -n "$n" ] && ! ghmerged "$n" \
+      && pass GH12 "a red CI: the developer is sent back with the log of the failing job, and the PR is not merged" "#$n$late" || fail GH12 "red CI" "rc=$rc n=$n $(cat "$HOUT" "$HERR" | tr '\n' ' ' | cut -c1-500)"
+    [ -z "$n" ] || ghapi operator PATCH "/repos/$GR/pulls/$n" '{"state": "closed"}' >/dev/null 2>&1; }
+  gw13() { local n= k= h= rc=   # a held PR (review asked) and a PR without review: the second merges, the first falls behind main
+    read -r n h <<<"$(ghship 1)"; [ -n "$n" ] || { fail GH13 "a first branch" "$(oneline <"$W/ghb1.log")"; return; }
+    for _ in 1 2 3; do "$F" dev review-request "$n" bot-review >/dev/null 2>&1 && "$F" dev automerge "$n" >/dev/null 2>&1 && break; sleep 5; done   # (the hook tells the operator when it cannot: here the setup of the scenario is repeated)
+    read -r k _ <<<"$(ghship 2)"; [ -n "$k" ] || { fail GH13 "a second branch" "$(oneline <"$W/ghb2.log")"; return; }
+    "$F" dev automerge "$k" >/dev/null 2>&1; ghdrive "$k" 400
+    [ "$("$F" dev pr-behind "$n")" = behind ] && [ "$("$F" dev update-branch "$n")" = updated ] && [ "$(headof "$n")" != "$h" ] && "$F" dev automerge "$n" >/dev/null 2>&1 \
+      && [[ $("$F" review pr-show "$n") == *"reviews: bot-review:REQUEST_REVIEW"* ]] && ! ghmerged "$n" \
+      && pass GH13 "a held PR that fell behind main: pr-behind says behind, update-branch moves the head, the new head's check carries the pending review over; it does not merge" "#$n" || fail GH13 "behind and update" "n=$n $("$F" review pr-show "$n" 2>&1 | tr '\n' ' ')"
+    h=$(headof "$n"); printf 'x' | "$F" review approve "$n" "$(printf '0%.0s' $(seq 40))" - >/dev/null 2>&1; rc=$?
+    printf 'fine\n' | "$F" review approve "$n" "$h" - >/dev/null 2>&1; ghdrive "$n" 480
+    [ $rc != 0 ] && ghmerged "$n" && pass GH14 "an approval at another head is refused; at the head it merges the PR once ci has run again on the updated branch" "#$n" || fail GH14 "approval at the head" "rc=$rc n=$n"; }
+
+  # the preparation, one after the other: tasks, worktrees and their files
+  local T7 T8 T10 T11 T12 K7 K8 K10 K11 K12
+  K7=$(ghtask "probe docs" docs); K8=$(ghtask "probe src" src); K10=$(ghtask "probe changes" src); K11=$(ghtask "probe both" src --high-risk); K12=$(ghtask "probe red" docs)
+  T7=$(ghwt g1); T8=$(ghwt g2); T10=$(ghwt g3); T11=$(ghwt g4); T12=$(ghwt g5)
+  printf '\nprobe g1\n' >>"$T7/docs/n.md"; printf 'probe g2 %s\n' "$B" >"$T8/src/g2.txt"; printf 'probe g3 %s\n' "$B" >"$T10/src/g3.txt"; printf 'probe g4 %s\n' "$B" >"$T11/src/g4.txt"; printf 'red\n' >"$T12/docs/red.flag"
+  : >"$W/ghb1.log"; : >"$W/ghb2.log"; ghprep 1 src/v1.txt "v1 $B"; ghprep 2 src/v2.txt "v2 $B"
+  [ -n "$K7$K8$K10$K11$K12" ] && [ -d "$T12" ] || { fail GH07 "tasks and worktrees for the hook scenarios" "tasks '$K7 $K8 $K10 $K11 $K12'"; ghclean; mv "$bak"/notify-* "$STATE"/ 2>/dev/null; rm -rf "$bak"; return; }
+  info GHT0 "the setup and the preparation took $((SECONDS - T00)) s" ""; T00=$SECONDS
+  rm -f "$W"/gw*.rows; for f in gw10 gw11 gw8 gw13 gw7 gw12; do   # the longest first, GH_PARALLEL (default 2) at a time: more at once made this network drop connections and the runs longer, not shorter
+    while [ "$(jobs -rp | wc -l)" -ge "${GH_PARALLEL:-2}" ]; do sleep 3; done; ghworker $f; done; wait
+  while IFS='|' read -r id r k out; do ROWS+=("$id|$r|$k|$out"); [ "$r" != FAIL ] || FAILS=$((FAILS + 1)); done < <(cat "$W"/gw*.rows 2>/dev/null | sort -V); info GHT9 "the scenarios side by side took $((SECONDS - T00)) s" ""
+  cp "$WF_FORGE_LOG" "$WF_ROOT/.wf/github-forge.log" 2>/dev/null   # kept for diagnosis
+  info GHT8 "calls that failed for good on the connection: $(grep -c ' -> 000' "$WF_FORGE_LOG"); GitHub rate limit answers: $(grep -c 'rate limit' "$WF_FORGE_LOG"); the check not readable in a minute: $(grep -c 'not readable yet' "$WF_FORGE_LOG"); slowest tool calls: $(grep -E '^forge [a-z]+ [a-z-]+: [0-9]+ s' "$WF_FORGE_LOG" | sort -t: -k2 -n -r | head -n 4 | sed 's/, exit.*//' | tr '\n' ';' | cut -c1-250)" ""   # the rows were printed as they came; here they are entered in order
+
+  # what needs no CI: a class C file is refused, and the operator's verbs
+  wt=$(ghwt g6); mkdir -p "$wt/.claude"; printf 'c\n' >"$wt/.claude/note.txt"; git -C "$wt" add -A -f; git -C "$wt" -c user.name=bot-dev -c user.email=x@y commit -qm "c"
+  out=$(cd "$wt" && "$F" dev push --force-with-lease 2>&1); rc=$?
+  [ $rc != 0 ] && grep -q 'class C' <<<"$out" && pass GH15 "forge dev push refuses a branch that changes a class C file, on GitHub too" "$(oneline <<<"$out" | cut -c1-60)" || fail GH15 "class C refused" "rc=$rc $(oneline <<<"$out")"
+  r=$("$F" operator pr-list merged | jq 'length'); n=$("$F" operator pr-list open | jq -c 'type'); out=$("$WF_ROOT/wf/status.sh" "$P" 2>&1)
+  [ "$r" = 3 ] && [ "$n" = '"array"' ] && grep -q 'forge github.com' <<<"$out" && grep -q '== project' <<<"$out" && ! grep -qE 'ghs_|github_pat_' <<<"$out" \
+    && pass GH16 "the operator's verbs answer in the common JSON shape; status.sh shows a GitHub project, no secret" "merged $r" || fail GH16 "operator verbs, status.sh" "merged=$r open=$n $(oneline <<<"$out")"
+
+  ghclean   # what the run left on GitHub, and the user's channels back
+  mv "$bak"/notify-* "$STATE"/ 2>/dev/null; rm -rf "$bak"
+}
+
 case $GROUP in
   jail) scenario_jail;;
   hook) setup_scratch && { scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; };;
@@ -611,8 +767,9 @@ case $GROUP in
   hookpar) setup_scratch && scenario_hookpar;;
   mount) scenario_mount;;
   project) scenario_project;;
+  github) scenario_github;;
   all) setup_scratch && { scenario_jail; scenario_hook; scenario_hook_requests; scenario_notify; scenario_autoreview; scenario_model; scenario_hookpar; }; scenario_mount; scenario_project; scenario_components;;
-  *) echo "usage: phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all" >&2; exit 2;;
+  *) echo "usage: phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|github|all" >&2; exit 2;;
 esac
 [ "${KEEP:-0}" = 1 ] || cleanup_scratch
 print_table

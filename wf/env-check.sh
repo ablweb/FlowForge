@@ -186,7 +186,7 @@ scenario_class_b() { # code PR: review requested from bot-review by CODEOWNERS, 
 }
 
 scenario_review_request() { # the review request is the hold: made per PR by its author, even on a class A PR; only the requested reviewer's own review releases it
-  local n m forge=$W/app/.claude/hooks/forge out
+  local n m forge=$W/app/.claude/hooks/forge out=
   req() { (cd "$W/app" && "$forge" dev review-request "$@" 2>&1); }   # N USER
   mk() { branch "feat/$1" && change A "$1" && push_branch "feat/$1" "docs: probe $1" && open_pr "feat/$1" "docs: probe $1"; }   # NAME -> PR number
   n=$(mk r1) && out=$(req "$n" bot-review) && [ "$(req "$n" bot-review)" = "review of bot-review already requested" ] && [ "$(reviews "$n")" = "bot-review:REQUEST_REVIEW" ] || { fail R1 "review request by the PR author" "$out"; return; }

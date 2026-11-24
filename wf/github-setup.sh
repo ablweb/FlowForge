@@ -25,7 +25,7 @@ api bot-review GET "/repos/$app" >/dev/null 2>&1 || say "WARNING: the wf-review 
 
 private=$(api operator GET "/repos/$app" | jq -r .private)
 api operator PATCH "/repos/$app" '{"has_issues": false, "has_wiki": false, "has_projects": false, "allow_auto_merge": true, "delete_branch_on_merge": true, "allow_squash_merge": true, "allow_merge_commit": false, "allow_rebase_merge": false}' >/dev/null
-api operator PATCH "/repos/$tasks" '{"has_issues": true, "has_wiki": false, "has_projects": false}' >/dev/null
+[ "$(api operator GET "/repos/$tasks" | jq -r .has_issues)" = true ] || api operator PATCH "/repos/$tasks" '{"has_issues": true}' >/dev/null   # (changing the repository needs the Administration permission; issues on needs nothing more)
 labels=$(api operator GET "/repos/$tasks/labels?per_page=100")
 while read -r l; do
   jq -e --arg n "$(jq -r .name <<<"$l")" 'any(.[]; .name == $n)' <<<"$labels" >/dev/null || api operator POST "/repos/$tasks/labels" "$l" >/dev/null
@@ -48,7 +48,8 @@ rules() { jq -nc --argjson r "$review_app" --argjson b "$1" '{name: "wf-main", t
     {type: "required_status_checks", parameters: {strict_required_status_checks_policy: true, do_not_enforce_on_create: false,
       required_status_checks: [{context: "ci", integration_id: 15368}, {context: "wf/review", integration_id: $r}]}}]}'; }
 if api operator POST "/repos/$app/rulesets" "$(rules '[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]')" >/dev/null 2>"$STATE/.gh-setup.err"; then say "ruleset wf-main set on $app (the operator may bypass it: wf/land.sh)"
-elif api operator POST "/repos/$app/rulesets" "$(rules '[]')" >/dev/null 2>>"$STATE/.gh-setup.err"; then say "WARNING: ruleset wf-main set on $app WITHOUT a bypass list ($(sed -n 1p "$STATE/.gh-setup.err")): wf/land.sh cannot merge class C"
+# (only a refusal of the bypass list gives the ruleset without it: a failed connection does not)
+elif grep -q -- '-> 422' "$STATE/.gh-setup.err" && api operator POST "/repos/$app/rulesets" "$(rules '[]')" >/dev/null 2>>"$STATE/.gh-setup.err"; then say "WARNING: ruleset wf-main set on $app WITHOUT a bypass list ($(sed -n 1p "$STATE/.gh-setup.err")): wf/land.sh cannot merge class C"
 else die "no ruleset on $app: $(tail -n 1 "$STATE/.gh-setup.err")$([ "$private" = true ] && echo ' (a private repository needs a paid plan for rulesets: make it public or upgrade)')"; fi
 rm -f "$STATE/.gh-setup.err"
 say "$app and $tasks are ready on GitHub. Open $proj in the Claude Code app (default permission mode) and hand tasks of $tasks to the agents"

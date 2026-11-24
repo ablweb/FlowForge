@@ -1,0 +1,42 @@
+# phase2-check github, 2026-11-21, ablweb/wf-spike (23 minutes). Not a green run: GH08, GH09 and GH11 failed on calls that never connected to GitHub (GHT8: 6 failed for good; GH08 could not create or read its task, GH11 could not write its review packet). The run before this one (20 minutes) passed 14 of 16 rows with 2 such calls; the other runs of the day are in docs/findings.md.
+ID    RESULT CHECK                                                                    DETAIL
+----- ----- ------------------------------------------------------------------------ ------
+GH01  PASS  the operator and both Apps reach the repository and its tasks repository ablweb/wf-spike
+GH02  PASS  mount.sh --host github: forge.host and base, the CI file in .github/work kept (exists): .claude/agents/developer.md kept (exists): .c
+GH03  PASS  land.sh lands class C on GitHub (PR from the operator, CI green, merge b land.sh: nothing to land 
+GH04  PASS  github-setup.sh: squash only with auto-merge, the ruleset (code owner re WARNING: the wf-review App cannot see ablweb/wf-spike: install it on t
+GH05  PASS  task.sh on GitHub issues: a class B task gets risk:B and review:agent by #86 risk:B review:agent status:todo 
+GH06  PASS  apply.sh lands a rule change on GitHub and brings the checkout to the ne apply.sh: nothing changed to land applied to ablweb/wf-spike: protecte
+GHT0  INFO  the setup and the preparation took 243 s                                 
+GH07  PASS  the hook on GitHub, a class A task: push, PR (Closes the task), check wf #128 task 87
+GH08  FAIL  hook, review:agent                                                       rc=0 n= {"systemMessage":"[pipeline] pipeline stopped (task 88): cannot read the task's labels"} forge: task 88 answer | forge: api POST /repos/ablweb/wf-spike-tasks/issues as operator -> 000: [ forge: no such PR forge: task 88 answered 000 
+GH09  FAIL  approval merges                                                          rc=0 {"systemMessage":"[pipeline] review of task 88 not posted: there is no review packet (the developer's pipeline
+GH10  PASS  request-changes holds the PR (the check fails) and the comments go back  #124
+GH11  FAIL  both reviews                                                             rc=0 n=125 {"systemMessage":"[pipeline] PR #125 (task 90): CI green, but the review packet could not be written"} forge d 
+GH12  PASS  a red CI: the developer is sent back with the log of the failing job, an #129
+GH13  PASS  a held PR that fell behind main: pr-behind says behind, update-branch mo #126
+GH14  PASS  an approval at another head is refused; at the head it merges the PR onc #126
+T-gw7 INFO  scenario gw7 took 203 s                                                  
+T-gw8 INFO  developer hook ended at 32 s                                             
+T-gw8 INFO  first checks done at 32 s                                                
+T-gw8 INFO  reviewer hook ended at 32 s                                              
+T-gw8 INFO  scenario gw8 took 537 s                                                  
+T-gw10 INFO  approval ended at 500 s                                                  
+T-gw10 INFO  developer hook ended at 176 s                                            
+T-gw10 INFO  request-changes ended at 236 s                                           
+T-gw10 INFO  scenario gw10 took 501 s                                                 
+T-gw10 INFO  second developer hook ended at 404 s                                     
+T-gw11 INFO  developer hook ended at 192 s                                            
+T-gw11 INFO  scenario gw11 took 192 s                                                 
+T-gw12 INFO  scenario gw12 took 132 s                                                 
+T-gw13 INFO  scenario gw13 took 446 s                                                 
+GHT9  INFO  the scenarios side by side took 1068 s                                   
+GHT8  INFO  calls that failed for good on the connection: 6; GitHub rate limit answe 
+GH15  PASS  forge dev push refuses a branch that changes a class C file, on GitHub t forge: class C files are changed by the operator or the huma
+GH16  PASS  the operator's verbs answer in the common JSON shape; status.sh shows a  merged 3
+
+3 checks failed, 33 rows total, 1379s
+
+real	22m59.662s
+user	2m28.829s
+sys	0m20.750s

@@ -1,0 +1,92 @@
+{
+  "core": {
+    "template": [
+      ".claude/hooks/forge",
+      ".claude/hooks/lib.sh",
+      ".claude/hooks/paths.py"
+    ],
+    "tools": [
+      "wf/mount.sh",
+      "wf/apply.sh",
+      "wf/upgrade.sh",
+      "wf/land.sh",
+      "wf/status.sh",
+      "wf/cfg.py",
+      "wf/lib.sh",
+      "wf/wf.yml",
+      "wf/layers.json",
+      "packs"
+    ]
+  },
+  "agents": {
+    "template": [
+      ".claude/agents/developer.md",
+      ".claude/agents/reviewer.md",
+      ".claude/agents/tester.md",
+      ".claude/hooks/agent-done.sh",
+      ".claude/hooks/agent-start.sh",
+      ".claude/hooks/before-agent.sh",
+      ".claude/hooks/jail.sh",
+      ".claude/hooks/review-run.sh",
+      ".claude/hooks/model.py",
+      ".claude/skills/wf-operator/SKILL.md",
+      "CLAUDE.md",
+      ".claude/agents/developer-shell.md",
+      ".claude/hooks/agent-bash.sh"
+    ],
+    "tools": [
+      "wf/task.sh",
+      "wf/approve.sh",
+      "wf/waive.sh",
+      "wf/notify.sh"
+    ]
+  },
+  "host-github": {
+    "template": [
+      ".claude/hooks/host-github.sh"
+    ],
+    "sources": [
+      ".github/workflows/ci.yml"
+    ],
+    "tools": [
+      "wf/github-setup.sh"
+    ]
+  },
+  "host-forgejo": {
+    "template": [
+      ".claude/hooks/host-forgejo.sh"
+    ],
+    "sources": [
+      ".forgejo/workflows/ci.yml"
+    ],
+    "tools": [
+      "wf/setup.sh",
+      "wf/init.sh",
+      "wf/bootstrap.sh",
+      "wf/forgejo.sh"
+    ]
+  },
+  "lab": {
+    "tools": [
+      "wf/env-check.sh",
+      "wf/phase2-check.sh",
+      "wf/bench.sh",
+      "wf/seed-tasks.sh",
+      "wf/receiver.py",
+      "wf/zone-probe.sh",
+      "wf/dsl-check.py",
+      "wf/tasks",
+      "sample-app",
+      "tasks-repo"
+    ]
+  },
+  "profiles": {
+    "ci": [
+      "core"
+    ],
+    "agents": [
+      "core",
+      "agents"
+    ]
+  }
+}

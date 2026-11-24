@@ -25,9 +25,13 @@ operator asks `status.sh --wait N` ─▶ the hook starts the independent review
 | Pipeline | `.claude/hooks/agent-done.sh`; no credential in the agent; the forge tool `.claude/hooks/forge` is the hook's way to the forge |
 | Operator's instructions and tools | `.claude/skills/wf-operator`; `wf/task.sh`, `status.sh`, `approve.sh`, `waive.sh`, `land.sh`, `apply.sh`, `upgrade.sh` |
 
+## Agents with a shell (opt-in)
+
+A role may have a shell (`developer-shell`, rule 35). Claude Code has no per-agent sandbox: the sandbox setting covers the session, the operator's shell included. The shell is confined by a `PreToolUse` hook, which Claude Code gives `agent_id` and `agent_type` for a subagent's call and lets rewrite the command (sources: the Claude Code documentation pages on sub-agents, hooks, permissions and sandboxing, read 2026-11-24; the versions that introduced these are from its changelog and not verified). A hook in a project agent file is skipped until the folder is trusted, so the hook is in the project's settings; it needs no `Bash` allow rule, which makes a missing hook mean no shell. Not yet seen live: that the hook receives `agent_id` in a real subagent and that `updatedInput` reaches the shell under `dontAsk` (`wf/zone-probe.sh prepare CHECKOUT shell`, then `verify`).
+
 ## Checks
 
-`wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` runs without a model (`github` is the live group on GitHub, apart); CI runs for real on scratch repositories (88 rows, about 13 minutes,
+`wf/phase2-check.sh hook|autoreview|model|components|hookpar|jail|mount|project|all` runs without a model (`github` is the live group on GitHub, apart); CI runs for real on scratch repositories (91 rows, about 13 minutes,
 `data/phase2-check-last.txt`). `wf/env-check.sh` covers the stack and the forge rules (76 rows, `data/env-check-last.txt`). Agents are checked live
 through the app: `wf/zone-probe.sh` (the zone) and an operator session in a mounted project (the benchmark `wf/bench.sh`, or a live run).
 

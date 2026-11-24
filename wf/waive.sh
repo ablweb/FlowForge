@@ -8,6 +8,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=$(cd "${1:?project directory}" && pwd); n=${2:?pull request number}; [[ $n =~ ^[0-9]+$ ]] || { say "waive.sh: N is a number"; exit 2; }
 [ -f "$proj/.claude/wf.json" ] || { say "waive.sh: $proj is not mounted (run wf/mount.sh first)"; exit 2; }
+[ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = agents ] || { say "waive.sh: this project has the ci profile (no agents, no tasks)"; exit 2; }
 app=$(jq -r .app "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge
 ci() { "$forge" operator ci-state "$1"; }
 pending() { "$forge" operator reviews "$n" | jq -c '[.[] | select(.state == "REQUEST_REVIEW" and .user != null) | .user] | unique'; }

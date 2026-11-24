@@ -17,9 +17,9 @@ if [ -n "$filter" ]; then
   cfg check "$proj" >&2 || { mv "$c.old" "$c"; say "apply.sh: refused, .claude/wf.json unchanged"; exit 2; }
   rm -f "$c.old"
 fi
-cfg claude-project "$proj" >"$proj/.claude/settings.json"
+files=(.claude/wf.json CODEOWNERS "${extra[@]}")
+if [ "$(jq -r '.profile // "agents"' "$c")" = agents ]; then cfg claude-project "$proj" >"$proj/.claude/settings.json"; files+=(.claude/settings.json); fi   # (the ci profile has no agents: no settings)
 cfg codeowners "$proj" >"$proj/CODEOWNERS"
-files=(.claude/wf.json .claude/settings.json CODEOWNERS "${extra[@]}")
 changed=$(git -C "$proj" status --porcelain -- "${files[@]}" | cut -c4- | tr '\n' ' ')
 [ -n "$local_only" ] && { say "rendered${changed:+, changed: $changed}"; exit 0; }
 app=$(jq -r .app "$c")

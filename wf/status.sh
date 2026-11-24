@@ -30,7 +30,8 @@ else   # the local Forgejo stack
   podman ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep '^forge-wf-' | sed 's/^/  /'
 fi
 [ -f "$proj/.claude/wf.json" ] || { echo "(no project: $proj is not mounted)"; exit 0; }
-app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r .tasks "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge
+app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r '.tasks // empty' "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge; ciprofile=; [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = ci ] && ciprofile=1
+if [ -n "$ciprofile" ]; then echo; echo "== project $app   profile: ci (the CI and the risk classes; no agents, no tasks)"; else
 echo; echo "== project $app   roles: $(jq -r '.agents.roles // {} | to_entries | map(.key + "=" + (.value | if type == "object" then .stage else . end)) | join(" ")' "$proj/.claude/wf.json")"
 echo "   policy: follow=$(jq -r '.policy.follow // "always"' "$proj/.claude/wf.json") review=$(jq -r '.policy.review // "exception"' "$proj/.claude/wf.json")"
 "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/notify.sh" show | sed 's/^/   notify  /'
@@ -43,6 +44,7 @@ nf=0; for f in $(find "$STATE/hook" -maxdepth 1 -name "note-${app//\//_}-t*" -mm
   [[ $opens == *" ${f##*-t} "* ]] || continue   # a closed task has nothing left to say
   nf=1; printf '  task %s (%s s ago): %s\n' "${f##*-t}" "$(( $(date +%s) - $(stat -c %Y "$f") ))" "$(head -c 700 "$f" | tr '\n' ' ')"
 done; [ $nf = 1 ] || echo "  none"
+fi
 echo "-- pull requests (open)"
 prs=$("$forge" operator pr-list open 2>/dev/null)
 if [ "$(jq length <<<"$prs")" = 0 ]; then echo "  none"; else
@@ -55,6 +57,7 @@ if [ "$(jq length <<<"$prs")" = 0 ]; then echo "  none"; else
 fi
 echo "-- last merged"
 "$forge" operator pr-list merged 2>/dev/null | jq -r '.[] | "  #\(.number) \(.title | .[0:60])  (merged by \(.merged_by // "?"), \(.merged_at[0:16]))"'
+if [ -z "$ciprofile" ]; then
 echo "-- agents' worktrees ($proj/.claude/worktrees)"
 if ls "$proj"/.claude/worktrees/*/ >/dev/null 2>&1; then
   for w in "$proj"/.claude/worktrees/*/; do
@@ -70,3 +73,4 @@ for f in "$STATE"/hook/"$key"-t*.head; do   # a packet counts only while its PR 
 done
 for f in $(find "$STATE/hook" -maxdepth 1 -name 'strikes-*' -mmin -60 2>/dev/null); do found=1; echo "  recent: $(basename "$f")"; done
 [ $found = 1 ] || echo "  nothing pending"
+fi

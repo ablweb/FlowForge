@@ -522,6 +522,50 @@ scenario_mount() {
   cp "$BG/wf.json.keep" "$BG/.claude/wf.json"; rm -f "$BG/wf.json.keep"; v=$("$BG/.claude/hooks/forge" operator nosuchverb 2>&1)
   [ "$hs" = forgejo ] && [ -f "$BG/.claude/hooks/host-forgejo.sh" ] && [ $rc = 2 ] && [[ $out == *"unknown forge host: nowhere"* ]] && [[ $v == *"no verb 'nosuchverb' for role operator"* ]] \
     && pass M22 "the forge tool does its verbs through the project's host file: mount writes forge.host and the file, an unknown host or verb is refused" || fail M22 "host file" "host=$hs rc=$rc $(oneline <<<"$out $v")"
+  local CP=$W/ciprof miss= f chk
+  rm -rf "$CP"; mkdir -p "$CP/src"; printf '"""m"""\n' >"$CP/src/m.py"; printf 'x\n' >"$CP/requirements.txt"; git -C "$CP" init -q -b main
+  out=$("$WF_ROOT/wf/mount.sh" "$CP" owner/cionly --host github --profile ci 2>&1); rc=$?
+  for f in .claude/wf.json .claude/hooks/forge .claude/hooks/lib.sh .claude/hooks/paths.py .claude/hooks/host-github.sh .github/workflows/ci.yml CODEOWNERS; do [ -e "$CP/$f" ] || miss+=" $f"; done
+  for f in .claude/agents .claude/settings.json .claude/skills CLAUDE.md .claude/hooks/agent-done.sh .claude/hooks/jail.sh .claude/hooks/review-run.sh .claude/hooks/host-forgejo.sh .forgejo .gitignore docs/architecture.generated.dsl; do [ ! -e "$CP/$f" ] || miss+=" (unwanted) $f"; done
+  jq -e '.profile == "ci" and (has("tasks") | not) and (has("agents") | not) and (has("policy") | not) and .forge.host == "github"' "$CP/.claude/wf.json" >/dev/null || miss+=" wf.json"
+  python3 "$WF_ROOT/wf/cfg.py" check "$CP" >/dev/null 2>&1 || miss+=" cfg-check"
+  chk=$("$WF_ROOT/wf/apply.sh" "$CP" '.risk.B.paths += ["lib/**"]' --local 2>&1); [ $? = 0 ] && [ ! -e "$CP/.claude/settings.json" ] && grep -q '^/.claude/\*\* @owner$' "$CP/CODEOWNERS" || miss+=" apply($(oneline <<<"$chk" | cut -c1-60))"
+  chk=$("$WF_ROOT/wf/upgrade.sh" "$CP" 2>&1); [ $? = 0 ] || miss+=" upgrade($(oneline <<<"$chk" | cut -c1-60))"
+  chk=$("$WF_ROOT/wf/task.sh" "$CP" new x --target src 2>&1); [ $? = 2 ] && grep -q 'ci profile' <<<"$chk" || miss+=" task.sh"
+  [ $rc = 0 ] && [ -z "$miss" ] && pass M23 "mount.sh --profile ci: the CI, the risk classes and the forge tool alone (no agents, no settings, no tasks repository), the rules still change through apply.sh, upgrade.sh has nothing to do, the agents' scripts refuse it" "$(oneline <<<"$out" | cut -c1-50)" || fail M23 "profile ci" "rc=$rc missing:$miss"
+  miss=$(python3 - "$WF_ROOT" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1]); L = json.load(open(root / "wf/layers.json")); covered = []; entries = []
+for k, v in L.items():
+    if k != "profiles":
+        entries += ["template/" + f for f in v.get("template", []) + v.get("sources", [])] + v.get("tools", [])
+files = [str(f.relative_to(root)) for d in ("template", "wf", "packs") for f in (root / d).rglob("*") if f.is_file() and "__pycache__" not in f.parts]
+orphans = [f for f in sorted(files) if not any(f == c or f.startswith(c + "/") for c in entries)]
+absent = [c for c in entries if not (root / c).exists()]
+print(" ".join(["(in no layer) " + f for f in orphans] + ["(not there) " + c for c in absent]))
+PY
+)
+  [ -z "$miss" ] && pass M24 "wf/layers.json: every file of template/, wf/ and packs/ belongs to a layer, and every file a layer names exists (the packages are built from it)" "$(jq -r '[keys[] | select(. != "profiles")] | join(" ")' "$WF_ROOT/wf/layers.json")" || fail M24 "layers manifest" "$miss"
+  local SP=$W/shellproj wt hk bad= o
+  rm -rf "$SP"; mkdir -p "$SP/src" "$SP/docs"; printf 'x\n' >"$SP/docs/n.md"; git -C "$SP" init -q -b main
+  "$WF_ROOT/wf/mount.sh" "$SP" owner/shellp --host github >/dev/null 2>&1
+  [ "$(jq '.hooks.PreToolUse | length' "$SP/.claude/settings.json")" = 1 ] || bad+=" default-settings-have-a-bash-hook"   # no shell role: settings as before
+  "$WF_ROOT/wf/apply.sh" "$SP" '.agents.roles.developer = {stage: "implement", shell: true}' --local >/dev/null 2>&1 && bad+=" marked-but-no-bash-accepted"
+  "$WF_ROOT/wf/apply.sh" "$SP" '.agents.roles["developer-shell"] = "implement"' --local >/dev/null 2>&1 && bad+=" bash-but-unmarked-accepted"
+  "$WF_ROOT/wf/apply.sh" "$SP" '.agents.roles["developer-shell"] = {stage: "implement", shell: true}' --local >/dev/null 2>&1 || bad+=" shell-role-refused"
+  [ "$(jq '[.hooks.PreToolUse[] | select(.matcher == "Bash")] | length' "$SP/.claude/settings.json")" = 1 ] || bad+=" no-bash-hook-in-settings"
+  git -C "$SP" add -A && git -C "$SP" -c user.name=t -c user.email=t@x commit -qm base && wt=$SP/.claude/worktrees/s1 && git -C "$SP" worktree add -q "$wt" -b s1
+  hk=$SP/.claude/hooks/agent-bash.sh
+  hin() { jq -nc --arg t "$1" --arg c "$2" --arg cmd "$3" '{agent_id: "a1", agent_type: $t, cwd: $c, tool_input: {command: $cmd, description: "d"}}'; }   # TYPE CWD COMMAND: what the hook gets from a subagent
+  o=$(printf '{"tool_input":{"command":"id"}}' | CLAUDE_PROJECT_DIR=$SP "$hk"); [ -z "$o" ] || bad+=" main-session-spoken-to"
+  [ "$(hin developer "$wt" id | CLAUDE_PROJECT_DIR=$SP "$hk" | jq -r .hookSpecificOutput.permissionDecision)" = deny ] || bad+=" role-without-shell-allowed"
+  [ "$(hin developer-shell "$SP" id | CLAUDE_PROJECT_DIR=$SP "$hk" | jq -r .hookSpecificOutput.permissionDecision)" = deny ] || bad+=" outside-worktrees-allowed"
+  o=$(hin developer-shell "$wt" "echo in >ok.txt; echo out >../../out.txt; echo h >'$HOME/wf-shell-probe'; curl -sS -m 3 -o /dev/null https://example.com; echo \$? >curl.rc; ls '$STATE' | wc -l >state.n" | CLAUDE_PROJECT_DIR=$SP "$hk")
+  [ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$o")" = allow ] && [ "$(jq -r .hookSpecificOutput.updatedInput.description <<<"$o")" = d ] || bad+=" shell-role-not-allowed"
+  (cd /tmp && bash -c "$(jq -r .hookSpecificOutput.updatedInput.command <<<"$o")") >/dev/null 2>&1
+  [ -e "$wt/ok.txt" ] && [ ! -e "$SP/.claude/out.txt" ] && [ ! -e "$HOME/wf-shell-probe" ] && [ "$(cat "$wt/curl.rc" 2>/dev/null)" != 0 ] && [ "$(cat "$wt/state.n" 2>/dev/null)" = 0 ] || bad+=" not-confined(in=$([ -e "$wt/ok.txt" ] && echo y || echo n) out=$([ -e "$SP/.claude/out.txt" ] && echo y || echo n) curl=$(cat "$wt/curl.rc" 2>/dev/null) state=$(cat "$wt/state.n" 2>/dev/null))"
+  rm -f "$HOME/wf-shell-probe"
+  [ -z "$bad" ] && pass M25 "a role marked shell: its Bash goes through agent-bash.sh and runs in the jail (the worktree writable, nothing outside it, no network, no state folder); the main session is not touched; a role without shell, or a directory that is no agent worktree, is denied; the config refuses a Bash tool that is not marked and a mark without the tool" "$(oneline <<<"$o" | cut -c1-40)" || fail M25 "shell role" "$bad"
 }
 
 # ---------------------------------------------------------------- project (a non-sample project put on the forge and changed; no model)

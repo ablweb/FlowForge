@@ -60,6 +60,7 @@ agents:
     developer: implement
     reviewer: review
     tester: {stage: implement, classes: [A]}
+    # a role may have a shell: {stage: implement, shell: true} with `Bash` in its agent file (developer-shell.md); its commands run in the jail (rule 35)
 
 # The operator policies a project starts from (the project's .claude/wf.json owns them afterwards; wf/apply.sh changes them). They are
 # instructions to the operator (the skill carries the text) and wf/task.sh derives the review labels of a class B task from them:

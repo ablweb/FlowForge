@@ -23,6 +23,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **agent** | A Claude model instance doing one job with limited tools. Here: the developer or the reviewer. |
 | **subagent** | An agent started by the main session with Claude Code's Agent tool. It has its own context and tools. |
 | **role** | An agent file `.claude/agents/<name>.md` (its style, judgement and `tools:`) together with its entry in `agents.roles` of `.claude/wf.json`. Roles are the project's; stages are wf's. |
+| **shell role** | A role marked `shell: true` in `agents.roles` (it serves implement; its file lists `Bash`, e.g. `developer-shell`). Its subagent has a shell only through `.claude/hooks/agent-bash.sh`, which runs each command in the jail: the worktree writable, nothing outside it, no network, no home, no state folder. A project opts in with `apply.sh`. |
 | **stage** | What the pipeline does with the output of an agent: `implement` (ships the files it changed: commit, check, PR, CI), `review` (posts its verdict on the PR), `report` (ships nothing; its final message is for the operator). The map from role to stage is `agents.roles`; a role may narrow its zone with `classes`. |
 | **developer** | Subagent that implements one task on a branch. Defined in `template/.claude/agents/developer.md`. |
 | **tester** | Optional role, stage `implement`, zone class A: writes the missing tests for the code of one task. Does not overrule the developer. Rarely used. Defined in `tester.md`. |
@@ -64,6 +65,9 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | **pipeline** | What starts by itself when an agent finishes: commit, sync, the quick check in a jail, push, PR, scheduled merge, CI, review packet, review, merge. |
 | **pipeline hook** | `.claude/hooks/agent-done.sh` in the project: the program that runs the pipeline when a subagent finishes. |
 | **forge tool** | `.claude/hooks/forge`: a fixed list of verbs per role (`dev`, `review`, `operator`) through which the hook and the operator's scripts reach the forge. Never an agent. |
+| **layer** | A part of the project that ships on its own: `core`, `agents`, one per host, and `lab` (`wf/layers.json`). See [packaging.md](packaging.md). |
+| **profile** | What a mounted project gets: `agents` (the default: the pipeline and the agents) or `ci` (the CI and the risk classes alone, no agents, no tasks repository). `profile` in `.claude/wf.json`; `mount.sh --profile`. |
+| **package** | The files of the layers of a profile and a host, as a user installs them. Not built yet: see [packaging.md](packaging.md). |
 | **host** | The kind of forge a project is on (`forge.host` of `.claude/wf.json`: `forgejo`, the default, or `github`). Its file `.claude/hooks/host-<name>.sh` does every verb of the forge tool that is not plain git. The stack scripts (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `seed-tasks.sh`, `bench.sh`) are Forgejo's own; `github-setup.sh` is GitHub's. |
 | **GitHub App** | The bots of a project on GitHub: `wf-dev` (pushes, PRs, auto-merge, tasks) and `wf-review` (the review check). Their keys and installation ids are in `github/` of the state folder, and the hook asks GitHub for an installation token (an hour) when it needs one. The operator is the user's own account, with a fine-grained token. |
 | **review check** | `wf/review` on GitHub: a check on the PR's head made only by the `wf-review` App (the ruleset pins it to that App). In progress while a review is pending, success when none is, failure after request-changes; it holds the merge where Forgejo's review request does. A new head has its own check, which takes the pending reviews over. |
@@ -130,7 +134,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (88 rows, about 13 minutes). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (91 rows, about 13 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project, `K` CI component, `GH` the GitHub host. |
 | **`github` group** | `wf/phase2-check.sh github`: the GitHub host on a throwaway repository (name `wf-spike…`, in `github/check-repo` of the state folder), live: network, the credentials of `github-setup.sh`, CI minutes. Not part of `all`. Scenarios run two at a time (`GH_PARALLEL`). A connection to GitHub that fails is retried by the host; the group does not run when too many fail. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |

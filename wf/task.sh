@@ -11,6 +11,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=$(cd "${1:?project directory}" && pwd); cmd=${2:-}; shift 2 || true
 [ -f "$proj/.claude/wf.json" ] || { say "task.sh: $proj is not mounted (run wf/mount.sh first)"; exit 2; }
+[ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = agents ] || { say "task.sh: this project has the ci profile (no agents, no tasks)"; exit 2; }
 forge=$proj/.claude/hooks/forge
 prompt() { jq -r '"Task #\(.number): \(.title). \(.body)"' <<<"$1"; }
 case $cmd in

@@ -35,7 +35,8 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Stack | `forgejo.sh` | `up`, `down`, `status`, `reset`, `gc`; `api` and `git` helpers |
 | | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `wf.yml` (idempotent); the six benchmark tasks |
 | Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
-| | `mount.sh` | gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
+| | `mount.sh` | (`--host forgejo|github`, `--profile agents|ci`) gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
+| | `layers.json` | what each layer holds and which layers a profile has (read by `mount.sh` and `upgrade.sh`; the packages are built from it) |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
 | | `github-setup.sh` | the GitHub counterpart of `setup.sh` for a project mounted with `--host github`: the two repositories must exist (empty is fine); sets squash only with auto-merge, the ruleset (code owner review; `ci` and `wf/review` required, each pinned to its App; the operator on the bypass list), the labels, and pushes the history when the repository is empty |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
@@ -48,10 +49,10 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
 | Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
 | | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (88 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
-| | `zone-probe.sh`, `bench.sh` | live checks through the app: the agent zone; the benchmark |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer (91 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
+| | `zone-probe.sh`, `bench.sh` | live checks through the app (`zone-probe.sh prepare|verify CHECKOUT [shell]`: with `shell` the probes of a shell role): the agent zone; the benchmark |
 
-`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 17 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
+`Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 18 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
 ## 3. The template (`template/`, mounted on a project)
 
@@ -63,6 +64,8 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | `.claude/skills/wf-operator/SKILL.md` | the operator's instructions: prompt formats, routing, the pipeline's word after a hand-back, the tools. Agents do not load skills |
 | `.claude/settings.json` | generated from `wf.json`: the allow-list and deny rules, `autoMemoryEnabled: false`, the three hooks below; no sandbox |
 | `.claude/hooks/agent-done.sh` | `SubagentStop`, timeout 360 s: the pipeline (rules 12 to 16, 19 to 21) |
+| `.claude/hooks/agent-bash.sh` | `PreToolUse` on Bash, in the project's settings only when a role is a shell role: nothing for the main session; for a subagent it allows only a shell role in an agent worktree and rewrites the command to run in `jail.sh`; every other call is denied (there is no `Bash` allow rule, so a missing or skipped hook leaves the agent with no shell) |
+| `.claude/agents/developer-shell.md` | the developer with a shell to run the tests; not a role until `apply.sh '.agents.roles["developer-shell"] = {stage: "implement", shell: true}'` |
 | `.claude/hooks/agent-start.sh` | `SubagentStart` (matcher: the roles): the environment context, by stage, tools read from the agent's own file |
 | `.claude/hooks/review-run.sh` | the independent reviewer: `start N` (from the pipeline hook) runs `run N` in the background: a headless session with the review role, whose final message goes to the review stage of `agent-done.sh` |
 | `.claude/hooks/before-agent.sh` | `PreToolUse` on Agent, timeout 60 s: the forge's `main` into the checkout before a worktree is cut |

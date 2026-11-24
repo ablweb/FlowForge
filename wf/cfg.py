@@ -2,7 +2,7 @@
 """Read wf/wf.yml, and a project's .claude/wf.json, for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | classify [path...]
-       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON [HOST]]]]    the first .claude/wf.json of a project, from the defaults
+       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON [HOST [PROFILE]]]]]    the first .claude/wf.json of a project, from the defaults
        | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | ci-file PROJECT_DIR | ci-path PROJECT_DIR | check PROJECT_DIR
        | toolchain DIR | readers DIR      the language pack of a folder (name|full|fast|image), the packs whose reader reads a language of the project
 Without PROJECT_DIR the renders use the defaults of wf.yml (risk, agents); with it, the project's own .claude/wf.json.
@@ -27,6 +27,22 @@ from paths import glob_to_regex  # noqa: E402
 import paths  # noqa: E402
 
 
+LAYERS = json.loads((HERE / "layers.json").read_text())   # what each layer ships (the packages are built from it; mount and upgrade copy the template files of a profile)
+PROFILES = tuple(LAYERS["profiles"])
+
+
+def template_files(profile="agents", host="forgejo"):
+    """The template files (relative to template/) a project of that profile and host holds: the layers of the profile and the host's."""
+    out = []
+    for layer in LAYERS["profiles"][profile] + ["host-" + host]:
+        out += LAYERS[layer].get("template", [])
+    return out
+
+
+def profile_of(p):
+    return p.get("profile", "agents")
+
+
 def project(directory=None):
     """The rules a render uses: the project's .claude/wf.json, or the defaults of wf.yml."""
     if directory:
@@ -42,16 +58,17 @@ def ci_path(p):
     return (".github" if (p.get("forge") or {}).get("host") == "github" else ".forgejo") + "/workflows/ci.yml"
 
 
-def project_config(app, tasks, image, full, fast, fmt="", model="", components="", host="forgejo"):
+def project_config(app, tasks, image, full, fast, fmt="", model="", components="", host="forgejo", profile="agents"):
     """A project's first .claude/wf.json: forge address and repositories, its CI, and the default risk and agent classes. The
     project owns it from then on (wf/apply.sh changes it). No secret, no machine path. COMPONENTS is a JSON list of {name, path, image,
     full, fast[, format]}: the project's CI per folder (see ci_components)."""
     f = CFG["forgejo"]
     forge = ({"host": "github", "base": "https://github.com"} if host == "github" else {"host": "forgejo", "base": f"http://localhost:{f['port']}"}) | {"email_domain": f["email_domain"]}
-    return json.dumps({"forge": forge,
-                       "app": app, "tasks": tasks, "ci": {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model else {}),
-                                                          **({"components": json.loads(components)} if components else {})},
-                       "risk": CFG["risk"], "policy": CFG["policy"],
+    ci = {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model and profile == "agents" else {}),
+          **({"components": json.loads(components)} if components else {})}
+    if profile == "ci":   # the CI and the risk classes alone: no agents, no policy, no tasks repository
+        return json.dumps({"profile": "ci", "forge": forge, "app": app, "ci": ci, "risk": CFG["risk"]}, indent=2)
+    return json.dumps({"forge": forge, "app": app, "tasks": tasks, "ci": ci, "risk": CFG["risk"], "policy": CFG["policy"],
                        "agents": {"classes": CFG["agents"]["classes"], "roles": CFG["agents"]["roles"]}}, indent=2)
 
 
@@ -125,6 +142,11 @@ STAGES = ("implement", "review", "report")
 POLICY = {"follow": ("never", "non-trivial", "strict", "always"), "review": ("none", "exception", "risk", "both")}
 
 
+def shell_roles(p):
+    """The roles a project marks `shell: true`: their subagents have a Bash tool, confined to the jail by .claude/hooks/agent-bash.sh."""
+    return sorted(n for n, spec in ((p.get("agents") or {}).get("roles") or {}).items() if isinstance(spec, dict) and spec.get("shell") is True)
+
+
 def roles_of(p):
     """The roles of a project as {name: (stage, classes or None)}."""
     out = {}
@@ -154,6 +176,10 @@ def check(p, directory=None):
         paths_ = (risk.get(cls) or {}).get("paths")
         if not isinstance(paths_, list) or not all(isinstance(g, str) and g for g in paths_):
             errors.append(f"risk.{cls}.paths must be a list of globs")
+    if profile_of(p) not in PROFILES:
+        errors.append(f"profile must be one of {', '.join(PROFILES)}")
+    if profile_of(p) == "ci":   # no agents here: their rules, policy and roles are not checked, and have no meaning
+        return errors or _check_ci_and_class_c(p)
     for key, allowed in POLICY.items():
         value = (p.get("policy") or {}).get(key)
         if value is not None and value not in allowed:
@@ -168,19 +194,29 @@ def check(p, directory=None):
             errors.append(f"role {name}: stage must be one of {', '.join(STAGES)}")
         if classes is not None and (not isinstance(classes, list) or "C" in classes or not set(classes) <= set(risk)):
             errors.append(f"role {name}: classes must be risk classes other than C")
-        start = (((p.get("agents") or {}).get("roles") or {}).get(name) or {})
-        start = start.get("start") if isinstance(start, dict) else None
+        spec = (((p.get("agents") or {}).get("roles") or {}).get(name) or {})
+        start = spec.get("start") if isinstance(spec, dict) else None
+        if isinstance(spec, dict) and "shell" in spec and (not isinstance(spec["shell"], bool) or (spec["shell"] and stage != "implement")):
+            errors.append(f"role {name}: shell is true or false, and belongs to a role that serves implement")
+        shell = name in shell_roles(p)
         if start is not None and (stage != "review" or start not in ("pipeline", "operator")):
             errors.append(f"role {name}: start (pipeline | operator) belongs to a role that serves review")
         tools = agent_tools(directory, name) if directory else None
         if directory and tools is None:
             errors.append(f"role {name}: no .claude/agents/{name}.md with a tools line")
         elif tools is not None:
+            if ("Bash" in tools) != shell:
+                errors.append(f"role {name}: {'Bash is in its file but wf.json does not say shell: true (nothing would confine it)' if 'Bash' in tools else 'it is marked shell but its file has no Bash tool'}")
             edits = bool({"Edit", "Write"} & set(tools))
             if stage == "implement" and not edits:
                 errors.append(f"role {name} serves implement but has neither Edit nor Write: it would ship nothing")
             if stage in ("review", "report") and edits:
                 errors.append(f"role {name} serves {stage} but can edit files: nothing it changes would be shipped")
+    return errors + _check_ci_and_class_c(p, bool(errors))
+
+
+def _check_ci_and_class_c(p, other_errors=False):
+    errors = []
     comps = (p.get("ci") or {}).get("components") or []
     if not isinstance(comps, list) or not all(isinstance(u, dict) for u in comps):
         errors.append("ci.components must be a list of {name, path, image, full, fast}")
@@ -195,7 +231,7 @@ def check(p, directory=None):
                 errors.append(f"ci.components {name}: path must be a folder of the project (letters, digits, . _ - /)")
             if not all(isinstance(m[k], str) and m[k] for k in ("image", "full", "fast")):
                 errors.append(f"ci.components {name}: image, full and fast must be set (here or in ci)")
-    if not errors:
+    if not errors and not other_errors:
         try:
             class_c_paths(p)
         except SystemExit as e:
@@ -288,6 +324,9 @@ def claude_project(p):
                   "SubagentStart": [{"matcher": "|".join(sorted(roles_of(p))), "hooks": [{"type": "command", "command": start, "timeout": 10}]}],   # the agent's environment, from its own file
                   "PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": before, "timeout": 60}]}]},   # main into the checkout before a worktree is cut
     }
+    if shell_roles(p):   # the shell of a subagent runs in the jail, or not at all (see agent-bash.sh)
+        bash = '[ -x "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-bash.sh" ] && exec "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-bash.sh" || true'
+        settings["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [{"type": "command", "command": bash, "timeout": 10}]})
     return json.dumps(settings, indent=2)
 
 
@@ -304,7 +343,9 @@ def main(argv):
     elif cmd == "classify":
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
-        print(project_config(*argv[2:11]))
+        print(project_config(*argv[2:12]))
+    elif cmd == "template-files":
+        print("\n".join(template_files(argv[2], argv[3])))
     elif cmd == "codeowners":
         print(codeowners(project(arg)))
     elif cmd == "protected":

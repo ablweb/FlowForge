@@ -2,7 +2,7 @@
 
 A local Forgejo environment (and, since 2026-11, a GitHub host) for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 88 rows, about 13 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 91 rows, about 13 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.
@@ -14,6 +14,7 @@ top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, P
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Every term, defined once |
 | [docs/COMPONENTS.md](docs/COMPONENTS.md) | What exists and what each part does (the stack, `wf/`, the template) |
 | [docs/RULES.md](docs/RULES.md) | The rules and what enforces each |
+| [docs/packaging.md](docs/packaging.md) | The layers, the profiles (`ci`, `agents`) and the packages |
 | [docs/phase2.md](docs/phase2.md) | The design record: flow, checks, why it is built this way, limits, the baseline |
 | [docs/review.md](docs/review.md) | The benchmark runs and the live runs: what the agents cost, what the policies did |
 | [docs/findings.md](docs/findings.md) | What the forge does and does not enforce |
@@ -26,7 +27,7 @@ make image                 # build localhost/wf-tools:dev (job image)
 make up                    # Forgejo :3100, runner; with notify: true (wf.yml) also Mailpit :8025 (SMTP :1025) and the webhook stub :3101
 make bootstrap seed        # accounts, repos, protection, hooks (idempotent), then the 6 benchmark tasks
 make env-check             # pass/fail table; `wf/env-check.sh quick` skips the PR scenarios (8 s)
-make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 17 minutes)
+make check | regress       # quick check (8 s) | env-check plus phase2-check all (about 18 minutes)
 make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
@@ -36,7 +37,7 @@ outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD 
 
 ## On GitHub instead of Forgejo
 
-`wf/mount.sh PROJECT OWNER/APP --host github` (the CI file goes to `.github/workflows`, CODEOWNERS names the repository's owner), then `wf/github-setup.sh PROJECT`.
+`wf/mount.sh PROJECT OWNER/APP --host github` (the CI file goes to `.github/workflows`, CODEOWNERS names the repository's owner), then `wf/github-setup.sh PROJECT`. Add `--profile ci` for the CI and the risk classes alone: no agents, no Apps, no tasks repository, only the operator's token (see `docs/packaging.md`).
 You create the two repositories (empty is fine; a public one, or a paid plan: a free private repository enforces no ruleset), two GitHub Apps (`wf-dev`: Contents,
 Pull requests, Issues read and write, Actions and Checks read; `wf-review`: Pull requests and Checks write, Contents read), install both on both repositories, and a
 fine-grained token of your account for both repositories (Administration, Contents, Pull requests, Issues, Workflows, Actions and Checks). The credentials go to

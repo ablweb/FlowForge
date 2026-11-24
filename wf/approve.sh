@@ -6,6 +6,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=$(cd "${1:?project directory}" && pwd); n=${2:?pull request number}; [[ $n =~ ^[0-9]+$ ]] || { say "approve.sh: N is a number"; exit 2; }
 [ -f "$proj/.claude/wf.json" ] || { say "approve.sh: $proj is not mounted (run wf/mount.sh first)"; exit 2; }
+[ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = agents ] || { say "approve.sh: this project has the ci profile (no agents, no tasks)"; exit 2; }
 app=$(jq -r .app "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge
 pr=$("$forge" operator pr-json "$n") || exit 1
 t=$(jq -r '.head_ref | capture("^agent/t(?<n>[0-9]+)$").n // empty' <<<"$pr"); note=; [ -z "$t" ] || note=$STATE/hook/note-${app//\//_}-t$t   # the pipeline's note of that task

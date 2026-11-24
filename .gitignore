@@ -1,3 +1,4 @@
 .wf/
 __pycache__/
 *.pyc
+.env/

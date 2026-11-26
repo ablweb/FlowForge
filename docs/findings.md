@@ -105,3 +105,20 @@ The last full run is saved in `docs/data/env-check-last.txt` (76 rows, 0 failed)
 - A container job on GitHub's runner fails git with "dubious ownership" until the workspace is trusted (`git config --global --add safe.directory "$PWD"`).
 - A read of the check runs right after a write missed the check (seen once), and a read that fails is not "no check": the host treats it as an error, writes one `wf/review` run per commit and waits until it is readable.
 - On the machine of these runs about one connection in five to `api.github.com` failed (9 of 40 one after the other, 18 of 48 six at once; a connection that works takes 0.02 to 0.24 s). The host retries, the group counts the calls that still failed and does not run when fewer than 12 of 20 connections are made. Run times of the group: 20 to 44 minutes, by the state of the connection.
+
+## Ontology guardrail (spike of 2026-11-26, scratchpad only)
+
+Question: can a rule about the code's structure be checked from the architecture model and reported like a failed check? `pyshacl` 0.40.2 (`rdflib` 7.6.0, `owlrl` 7.6.2, no reasoning), a 49 MB virtual environment, on the model of the sample project (4 components, 2 imports) turned into a graph by a short converter, plus a declaration (code tiers `core` and `interface`; `docs/usage.md` describes `cli.py`). The files were rewritten once after the scratchpad was lost; this is the second run.
+
+| Case | Result |
+|---|---|
+| the graph as it is | conforms |
+| `text.py` (tier `core`) imports `cli.py` (tier `interface`), `__init__.py` imports `text.py` | 2 violations: `text.py` directly, `__init__.py` through `text.py` |
+| a component with no tier | 1 violation: the component has no tier |
+| `text.py` changed, `docs/usage.md` not (`cli.py` imports `text.py`) | 1 violation: the doc names `text.py` |
+| the same change, the doc changed too | conforms |
+
+- **SHACL-SPARQL works in `pyshacl`.** Imports followed through any number of steps (`imports+`) and "unless this doc changed" (`FILTER NOT EXISTS`) both ran as written; each message names the file. A check takes 57 to 81 ms, a whole process 0.35 to 0.37 s.
+- **Only the components and their imports are automatic.** Tiers, doc links and the changed files are hand-written declarations; the graph has no file path per component (the model has the file name only), so the converter matches by name. Not built: a class C declaration file, the converter in the hook, the check in the pipeline and in `ci`.
+- **The need is one case.** Run 11's stale `docs/usage.md` is the only measured miss; no run produced a forbidden import. A plain script over the model's import lines may do the same with no new dependency (not tried).
+- **Not kept**: the spike's files are in the session's scratchpad, not in the repository.

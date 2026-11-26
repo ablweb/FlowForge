@@ -136,7 +136,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 | Term | Meaning |
 |---|---|
 | **`env-check`** | `wf/env-check.sh`: regression of the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s). |
-| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (94 rows, about 13 minutes). |
+| **`phase2-check`** | `wf/phase2-check.sh`: checks without a model of the hook, the jail, mount, setup and the operator tools (94 rows, about 14 minutes). |
 | **row** | One line of a check table. Prefixes name the group: `S` scenario, `T` forge tool, `E` stack, `G` gap, `F` forge rule, `H` hook, `J` jail, `M` mount, `P` probe or project, `K` CI component, `GH` the GitHub host. |
 | **`github` group** | `wf/phase2-check.sh github`: the GitHub host on a throwaway repository (name `wf-spike…`, in `github/check-repo` of the state folder), live: network, the credentials of `github-setup.sh`, CI minutes. Not part of `all`. Scenarios run two at a time (`GH_PARALLEL`). A connection to GitHub that fails is retried by the host; the group does not run when too many fail. |
 | **scratch repo** | A throwaway copy of the repos (`envcheck-app`) so checks never touch `sample-app`. |

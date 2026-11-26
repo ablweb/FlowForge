@@ -2,7 +2,7 @@
 
 A local Forgejo environment (and, since 2026-11, a GitHub host) for testing a CI/CD workflow template that is mounted on an existing project:
 branch protection, risk routing by path, CI, notifications, and a private companion repo for tasks.
-Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 94 rows, about 13 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
+Phase 2 (native baseline) is built; its model-free checks pass (`wf/phase2-check.sh`: 94 rows, about 14 minutes; `wf/env-check.sh`: 76 rows, about 4 minutes; 2026-11-14): the operator's main Claude Code session hands tasks to developer and
 reviewer subagents that have file tools only (no shell, no git) and may read and write only `src/`, `tests/`, `docs/` and
 top-level `*.md`; when one finishes, a hook starts the pipeline (commit, push, PR, CI, merge after review). See `docs/phase2.md`. No dispatcher yet. The agentForge runtime that used to live here is now in
 `../agentForge.old`.

@@ -1,4 +1,4 @@
-# phase2-check, groups hook, autoreview, model, hookpar, jail, mount, project, components, package (all), 2026-11-24 (the three packages)
+# phase2-check, groups hook, autoreview, model, hookpar, jail, mount, project, components, package (all), 2026-11-26 (after pt-developer and the ontology spike docs)
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 S01   PASS  scratch repos provisioned from wf.yml (same code path as bootstrap)      envcheck-app, envcheck-tasks
@@ -40,7 +40,7 @@ H30   PASS  the project's formatter runs on the changed files before the check: 
 H36   PASS  a role with its own zone (tester: class A): a change to the code under t 
 H37   PASS  the same role changing class A files only: the pipeline ships them like  
 H38   PASS  the report stage ships nothing and says nothing (its final message is th 
-H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- cea728f
+H28   PASS  before-agent hook: the forge's main reaches origin/main and the checked- 76f41ad
 H39   PASS  a class A PR of a task labelled review:agent: the hook asks bot-review,  #11
 H40   PASS  the reviewer's approval releases it and the forge merges                 bot-review:APPROVED
 H41   PASS  review:operator: the hook asks the operator, the merge waits, approve.sh PR #12 approved by the operator, merged 
@@ -48,14 +48,14 @@ H42   PASS  both labels: after the reviewer's approval the PR still waits for th
 H43   PASS  the hook's word is posted to the webhook URL in notify-url of the state  [operator/envcheck-app] pipeline not started: the developer's prompt names no ta
 H44   PASS  the same word is mailed to the address in notify-mail (SMTP through curl to operator@wf.invalid via the local Mailpit
 H45   PASS  notify.sh: sets both channels (mode 600), shows them without the secrets discord: set email: set discord: http://127.0.0.1:9/... email: to a@b.c,d@e.f via smtp://l
-H46   PASS  review:agent: the hook starts the reviewer as an independent session (th #14: PR #14 (task 91): review APPROVED on #14 at f57a074. Merged.
+H46   PASS  review:agent: the hook starts the reviewer as an independent session (th #14: PR #14 (task 91): review APPROVED on #14 at 95ec718. Merged.
 H47   PASS  request-changes by the independent reviewer: its comments are the operat #15
 H48   PASS  an independent reviewer that fails (no answer): the word falls back to t the pipeline's reviewer of task 93 could not review: its session ended with an error (). S
 H49   PASS  a task that adds a module: the hook runs ci.model after the rebase and t #17
 H50   PASS  ci.model runs only when the task changed class B files: a docs-only task 
 H51   PASS  a failing ci.model is ignored (the PR ships without a model change); one 
-H52   PASS  two tasks that add different modules at once: both merge and main's mode #21 #22
-H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #24 #23
+H52   PASS  two tasks that add different modules at once: both merge and main's mode #22 #21
+H25   PASS  two PRs shipped together: the one that falls behind main is brought up t #23 #24
 M1    PASS  mount.sh adds agents, the pipeline scripts (.claude/hooks), project sett 
 M2    PASS  an existing file stays: the project's own CLAUDE.md is not overwritten   
 M3    PASS  the project holds no machine path; the hook is found in the project ($CL 
@@ -92,8 +92,8 @@ K1    PASS  a task that touches svc-a: the hook runs the quick check of svc-a on
 K2    PASS  a task outside every component (docs): no quick check runs, the PR merge #2
 K3    PASS  a red test in svc-b: the quick check of svc-b sends the developer back,  
 K4    PASS  a PR that passes the quick check but fails the CI of svc-b: the job ci i ci=failure svc-a=success svc-b=failure | Not all required status checks successful 
-PK1   PASS  package.sh builds the three packages (ci, agents, full) from wf/layers.j built /tmp/tmp.ssKNshP6M0/pkg/dist/wf-agents-check.tar.gz (5
+PK1   PASS  package.sh builds the three packages (ci, agents, full) from wf/layers.j built /tmp/tmp.RPnEn2hkhZ/pkg/dist/wf-agents-check.tar.gz (5
 PK2   PASS  the contents nest: ci holds the core and both hosts and no agent file; a ci 37, agents 56, full 88 files
 PK3   PASS  each package installs on a project from its own folder: the profile it h agents ci full 
 
-0 checks failed, 94 rows total, 776s
+0 checks failed, 94 rows total, 847s

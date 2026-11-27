@@ -534,6 +534,17 @@ scenario_mount() {
   chk=$("$WF_ROOT/wf/upgrade.sh" "$CP" 2>&1); [ $? = 0 ] || miss+=" upgrade($(oneline <<<"$chk" | cut -c1-60))"
   chk=$("$WF_ROOT/wf/task.sh" "$CP" new x --target src 2>&1); [ $? = 2 ] && grep -q 'ci profile' <<<"$chk" || miss+=" task.sh"
   [ $rc = 0 ] && [ -z "$miss" ] && pass M23 "mount.sh --profile ci: the CI, the risk classes and the forge tool alone (no agents, no settings, no tasks repository), the rules still change through apply.sh, upgrade.sh has nothing to do, the agents' scripts refuse it" "$(oneline <<<"$out" | cut -c1-50)" || fail M23 "profile ci" "rc=$rc missing:$miss"
+  local before keep; miss=   # the same project, mounted again with the agents profile: what exists stays, what the agents need is added
+  jq '.ci.fast = "make mine"' "$CP/.claude/wf.json" >"$CP/x.json" && mv "$CP/x.json" "$CP/.claude/wf.json"; echo '# mine' >>"$CP/.github/workflows/ci.yml"
+  before=$(cd "$CP" && find . -path ./.git -prune -o -type f ! -name wf.json -print | sort | xargs sha256sum); keep=$(jq -S 'del(.profile)' "$CP/.claude/wf.json")
+  out=$("$WF_ROOT/wf/mount.sh" "$CP" owner/cionly --host github --profile agents 2>&1); rc=$?
+  [ -z "$(cd "$CP" && sha256sum -c --quiet <<<"$before" 2>&1)" ] || miss+=" a file changed or went"
+  [ "$(jq -S 'del(.agents, .policy, .tasks, .ci.model, .profile)' "$CP/.claude/wf.json")" = "$(jq -S 'del(.ci.model)' <<<"$keep")" ] || miss+=" a value of wf.json changed"
+  jq -e '(.profile // "agents") == "agents" and (.agents.roles | has("developer")) and has("policy") and .tasks == "owner/cionly-tasks" and .ci.fast == "make mine"' "$CP/.claude/wf.json" >/dev/null || miss+=" wf.json"
+  [ -e "$CP/.claude/settings.json" ] && [ -e "$CP/.claude/agents/developer.md" ] && [ -e "$CP/.claude/hooks/agent-done.sh" ] || miss+=" agents files"
+  python3 "$WF_ROOT/wf/cfg.py" check "$CP" >/dev/null 2>&1 || miss+=" cfg-check"
+  chk=$("$WF_ROOT/wf/upgrade.sh" "$CP" 2>&1); [ $? = 0 ] || miss+=" upgrade($(oneline <<<"$chk" | cut -c1-60))"
+  [ $rc = 0 ] && [ -z "$miss" ] && pass M26 "a project mounted with ci and mounted again with agents: every file and value that existed stays (the CI file and the project's own wf.json values included), the agents' files, settings and the agents' part of wf.json are added, cfg check and upgrade.sh agree" || fail M26 "ci to agents" "rc=$rc$miss $(oneline <<<"$out" | cut -c1-120)"
   miss=$(python3 - "$WF_ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]); L = json.load(open(root / "wf/layers.json")); covered = []; entries = []

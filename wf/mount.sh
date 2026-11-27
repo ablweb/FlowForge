@@ -7,7 +7,8 @@
 # packs/<name>/detect.py), else from the defaults of wf.yml (`make ci`, `make ci-fast`). The packs also give the architecture model its readers
 # (.claude/hooks/readers/): one for each language the project has files in. The core names no language; a pack is the optional part.
 # From it come the CI file (once) and the generated .claude/settings.json and CODEOWNERS. Nothing is committed and nothing is overwritten:
-# a file that exists stays.
+# a file that exists stays. Mounting again with --profile agents on a project mounted with ci adds the agents' files and the agents' part of
+# .claude/wf.json and removes or changes nothing.
 # Then: commit the files, wf/setup.sh PROJECT_DIR (the forge side; --host github: wf/github-setup.sh); later changes go through wf/apply.sh. wf/init.sh does all of it for Forgejo.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
@@ -65,7 +66,12 @@ while IFS= read -r rel; do mkdir -p "$(dirname "$proj/$rel")"; put "$T/$rel" "$p
 if [ "$profile" = agents ]; then
   for n in $(cfg readers "$proj"); do mkdir -p "$proj/.claude/hooks/readers"; put "$PACKS/$n/reader.py" "$proj/.claude/hooks/readers/$n.py"; done   # the model's readers of the languages the project is written in
 fi
-[ -e "$proj/.claude/wf.json" ] && say "kept (exists): .claude/wf.json" || { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" "$profile" >"$proj/.claude/wf.json"; say "added: .claude/wf.json"; }
+new_config() { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" "$profile"; }
+if [ ! -e "$proj/.claude/wf.json" ]; then new_config >"$proj/.claude/wf.json"; say "added: .claude/wf.json"
+elif [ "$profile" = agents ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = ci ]; then   # ci to agents: what the agents need is added, every value that exists stays
+  new_config | jq --slurpfile old "$proj/.claude/wf.json" '. * $old[0] | del(.profile)' >"$proj/.claude/wf.json.new" && mv "$proj/.claude/wf.json.new" "$proj/.claude/wf.json"
+  say "added to .claude/wf.json: the agents' part (agents, policy, tasks, model); the values that existed stay"
+else say "kept (exists): .claude/wf.json"; fi
 [ -e "$proj/$cipath" ] && say "kept (exists): $cipath" || { ci_file >"$proj/$cipath"; say "added: $cipath"; }
 [ "$profile" != agents ] || gen "$proj/.claude/settings.json" cfg claude-project "$proj"
 gen "$proj/CODEOWNERS" cfg codeowners "$proj"

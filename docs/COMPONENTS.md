@@ -51,7 +51,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `land.sh` | lands class C files through a PR, green CI and a force-merge |
 | Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
 | | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
-| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer, the packages (94 rows, about 14 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
+| | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer, the packages (95 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
 | | `zone-probe.sh`, `bench.sh` | live checks through the app (`zone-probe.sh prepare|verify CHECKOUT [shell]`: with `shell` the probes of a shell role): the agent zone; the benchmark |
 
 `Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 18 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.

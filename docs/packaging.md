@@ -41,11 +41,11 @@ and `SHA256SUMS` covers the three. The checks `PK1` to `PK3` (`phase2-check.sh p
   two copies of the core and drift apart.
 - The Forgejo stack is a place to run a forge on one machine. A user on GitHub, or on a Forgejo of their own, does not need it: it belongs with the host `forgejo`, the
   checks and the sample belong to the lab.
-- A project records its profile (`profile` in `.claude/wf.json`, absent means `agents`) and its host (`forge.host`); `upgrade.sh` then brings exactly the files of that profile and host up to date.
+- A project records its profile (`profile` in `.claude/wf.json`, absent means `agents`) and its host (`forge.host`); `upgrade.sh` then brings exactly the files of that profile and host up to date. A project grows from `ci` to `agents` by installing the bigger package over it: `mount.sh` only adds.
 
 ## Not done yet
 
-- Moving a project from `ci` to `agents` later (installing the bigger package over it): `mount.sh` keeps existing files, so `wf.json` would need agents, policy and a tasks repository; a profile switch through `apply.sh`.
+- The forge side of moving a project from `ci` to `agents`: `mount.sh --profile agents` over a `ci` project adds the agents' files and the agents' part of `wf.json` and changes nothing that exists (check M26), but the tasks repository is made by `setup.sh` or `github-setup.sh`, and that run on a project that was set up with `ci` is not checked.
 - Publishing: where the tarballs go, and a version number that is not `git describe`.
 - `wf.yml` still holds the Forgejo stack's rules beside the defaults of every project; the Forgejo part belongs to `host-forgejo`.
 - The `ci` profile on Forgejo mounts and sets up (`setup.sh` skips the tasks repository) but is checked only on GitHub's side of `mount.sh` (checks M23 and M24), not live.

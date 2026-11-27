@@ -32,7 +32,7 @@ Three packages, each nested in the next, each a tarball built by `wf/package.sh`
 
 A user downloads one. Both hosts are in each (a few hundred lines), and the host is chosen when installing: `./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]`.
 The tarball is the tool kit: unpack it anywhere, the tools stay there and `install.sh` (which checks `git`, `jq`, `curl`, `python3` with `yaml`, and `bwrap` for the agents profile, then runs `mount.sh`) copies the
-template files of the profile and the host into the project. `PACKAGE` in the folder says which profiles the package holds: `wf-ci` refuses `--profile agents`. The archives are reproducible (the same commit gives the same bytes)
+template files of the profile and the host into the project. `PACKAGE` in the folder says which profiles the package holds: `wf-ci` refuses `--profile agents`. The version is the file `VERSION` of this repository (`-dirty` is added to a build of a working tree that differs from its commit); the archives are reproducible (the same commit gives the same bytes)
 and `SHA256SUMS` covers the three. The checks `PK1` to `PK3` (`phase2-check.sh package`) build them, check what each holds and does not hold, and install each on a project and use it from its own folder.
 
 ## Why layers
@@ -46,6 +46,6 @@ and `SHA256SUMS` covers the three. The checks `PK1` to `PK3` (`phase2-check.sh p
 ## Not done yet
 
 - The forge side of moving a project from `ci` to `agents`: `mount.sh --profile agents` over a `ci` project adds the agents' files and the agents' part of `wf.json` and changes nothing that exists (check M26), but the tasks repository is made by `setup.sh` or `github-setup.sh`, and that run on a project that was set up with `ci` is not checked.
-- Publishing: where the tarballs go, and a version number that is not `git describe`.
+- Publishing: where the tarballs go (nothing is published; no tag is made yet).
 - `wf.yml` still holds the Forgejo stack's rules beside the defaults of every project; the Forgejo part belongs to `host-forgejo`.
 - The `ci` profile on Forgejo mounts and sets up (`setup.sh` skips the tasks repository) but is checked only on GitHub's side of `mount.sh` (checks M23 and M24), not live.

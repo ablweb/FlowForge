@@ -93,7 +93,7 @@ K1    PASS  a task that touches svc-a: the hook runs the quick check of svc-a on
 K2    PASS  a task outside every component (docs): no quick check runs, the PR merge #2
 K3    PASS  a red test in svc-b: the quick check of svc-b sends the developer back,  
 K4    PASS  a PR that passes the quick check but fails the CI of svc-b: the job ci i ci=failure svc-a=success svc-b=failure | Not all required status checks successful 
-PK1   PASS  package.sh builds the three packages (ci, agents, full) from wf/layers.j built /tmp/tmp.CXeQmcLKp7/pkg/dist/wf-agents-check.tar.gz (5
+PK1   PASS  package.sh builds the three packages (ci, agents, full) from wf/layers.j built /tmp/tmp.lKqoql6rUE/pkg/dist/wf-agents-check.tar.gz (5
 PK2   PASS  the contents nest: ci holds the core and both hosts and no agent file; a ci 37, agents 56, full 88 files
 PK3   PASS  each package installs on a project from its own folder: the profile it h agents ci full 
 

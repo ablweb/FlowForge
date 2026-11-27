@@ -817,12 +817,12 @@ scenario_github() {
 # ---------------------------------------------------------------- package (the three packages built from wf/layers.json, installed on a project; offline)
 scenario_package() {
   local D=$W/pkg v=check bad= p r t name proj o rc sums1 sums2 f
-  rm -rf "$D"; mkdir -p "$D/dist" "$D/dist2" "$D/x"
+  rm -rf "$D"; mkdir -p "$D/dist" "$D/dist2" "$D/x"; "$WF_ROOT/wf/package.sh" --out "$D/dist3" ci >/dev/null 2>&1   # no --version: the number of the file VERSION
   o=$("$WF_ROOT/wf/package.sh" --version $v --out "$D/dist" 2>&1); rc=$?
   "$WF_ROOT/wf/package.sh" --version $v --out "$D/dist2" >/dev/null 2>&1
   sums1=$(cat "$D/dist/SHA256SUMS" 2>/dev/null); sums2=$(cat "$D/dist2/SHA256SUMS" 2>/dev/null)
-  [ $rc = 0 ] && [ "$(ls "$D/dist"/wf-*.tar.gz | wc -l)" = 3 ] && (cd "$D/dist" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) && [ -n "$sums1" ] && [ "$sums1" = "$sums2" ] \
-    && pass PK1 "package.sh builds the three packages (ci, agents, full) from wf/layers.json with a SHA256SUMS that verifies; the same commit gives the same bytes" "$(oneline <<<"$o" | cut -c1-60)" || fail PK1 "package.sh" "rc=$rc $(oneline <<<"$o")"
+  [ $rc = 0 ] && [ "$(ls "$D/dist"/wf-*.tar.gz | wc -l)" = 3 ] && (cd "$D/dist" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) && [ -n "$sums1" ] && [ "$sums1" = "$sums2" ] && [ -e "$(ls "$D"/dist3/wf-ci-"$(tr -d '[:space:]' <"$WF_ROOT/VERSION")"*.tar.gz 2>/dev/null | head -1)" ] \
+    && pass PK1 "package.sh builds the three packages (ci, agents, full) from wf/layers.json with a SHA256SUMS that verifies; the same commit gives the same bytes; without --version the archives carry the number of the file VERSION" "$(oneline <<<"$o" | cut -c1-60)" || fail PK1 "package.sh" "rc=$rc $(oneline <<<"$o")"
   for p in ci agents full; do mkdir -p "$D/x/$p"; tar -xzf "$D/dist/wf-$p-$v.tar.gz" -C "$D/x/$p" --strip-components=1; done
   has() { [ -e "$D/x/$1/$2" ]; }   # PACKAGE PATH
   for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE; do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done

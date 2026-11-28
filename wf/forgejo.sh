@@ -1,7 +1,7 @@
 #!/bin/bash
 # Local Forgejo + runner + Mailpit + webhook stub in rootless podman, separate from the agentForge dev instance.
 # usage: forgejo.sh up|down|status|gc|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS...
-# Adapted from agentForge's adapters/forgejo/dev-forge.sh. Names: forge-wf-*, port from wf.yml (3100).
+# Adapted from agentForge's adapters/forgejo/dev-forge.sh. Names: forge-wf-*, port from host-forgejo.yml (3100).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 

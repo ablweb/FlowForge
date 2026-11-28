@@ -1,7 +1,7 @@
 #!/bin/bash
 # bench.sh prepare | prompt | collect [--pt] [CHECKOUT]: the benchmark of the workflow, run through the app as a user would (no `claude -p`): one
 # operator session hands the seeded tasks to the agents. CHECKOUT defaults to ~/Projects/wf-bench (made by prepare).
-#   prepare  recreates sample-app and sample-tasks from wf.yml, lands task 5 itself (class C: the operator's change, no model),
+#   prepare  recreates sample-app and sample-tasks from host-forgejo.yml, lands task 5 itself (class C: the operator's change, no model),
 #            makes the operator checkout and prints the operator prompt. Then open a session in CHECKOUT, default permission mode,
 #            model claude-sonnet-5-5 (the model of the earlier tests), and give it the prompt.
 #   collect  reads that session's subagent transcripts and the forge, and writes docs/data/bench-last.txt:

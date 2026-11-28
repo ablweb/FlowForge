@@ -1,34 +1,8 @@
-# Declarative workflow configuration. Read by wf/cfg.py, applied by wf/bootstrap.sh (idempotent).
-# Forgejo's stack and rules. A project on GitHub uses only the defaults below (risk, agents, policy, ci) and `repos.tasks.labels`: wf/github-setup.sh sets its repositories.
+# Declarative workflow configuration: the defaults every project starts from (risk, agents, policy, ci) and the task labels. Read by wf/cfg.py.
+# The Forgejo stack and its repository rules are in wf/host-forgejo.yml; cfg.py reads both as one. A project on GitHub uses this file alone: wf/github-setup.sh sets its repositories.
 
 forgejo:
-  port: 3100
-  image: data.forgejo.org/forgejo/forgejo:16.0.7
-  runner_image: data.forgejo.org/forgejo/runner:13.2.1
-  job_image: localhost/wf-tools:dev
-  runner_capacity: 3
-  mailpit_image: docker.io/axllent/mailpit:latest
-  mailpit_ui_port: 8025
-  mailpit_smtp_port: 1025
-  receiver_port: 3101
-  email_domain: wf.invalid
-
-# Notifications: Mailpit catches the forge's mail and the hook's email (SMTP on mailpit_smtp_port), the receiver stands in for Discord and
-# the webhooks feed it. The pipeline does not need them (it asks the forge); env-check does (it checks them). false: none of it runs (then forgejo.sh down, up).
-notify: true
-
-# Separate identities so author != approver != merger.
-accounts:
-  wf-admin:                      # instance admin, scripts only; created by `forgejo.sh up`
-    admin: true
-  operator:                      # the human proxy: owns both repos, approves class C, may force-merge
-    scopes: [all]
-  bot-dev:                        # pushes branches, opens PRs, updates task labels
-    scopes: [write:repository, write:issue, read:user]
-  bot-review:                     # posts PR reviews; no access to the tasks repositories
-    scopes: [write:repository, read:issue, read:user]
-  bot-merge:                      # merges low-risk PRs; used by the system, never by an agent
-    scopes: [write:repository, read:user]
+  email_domain: wf.invalid          # the domain of the accounts' commit emails, on every host
 
 # Risk routing by changed path (globs). The approver of a class is requested as reviewer through
 # CODEOWNERS; `block_on_official_review_requests` keeps the PR unmergeable until that review is in.
@@ -84,81 +58,11 @@ ci:
   # When the project has no `make ci` target, mount.sh recognises its toolchain from the marker files of the language packs (packs/<name>/detect.py)
   # and writes that pack's job image and test commands instead of the three above.
 
-# risk, agents and ci above are the defaults a project starts from: mount.sh writes them into the project's .claude/wf.json, which
-# the project then owns (wf/apply.sh changes it). The profiles below are the forge rules every project's two repositories get.
-
-# The sample project bootstrap creates: sample-app/ pushed with the template mounted on it, and its tasks repository.
-sample:
-  app: sample-app
-  tasks: sample-tasks
-  app_content: sample-app
-  tasks_content: tasks-repo
+# risk, agents, policy and ci above are the defaults a project starts from: mount.sh writes them into the project's .claude/wf.json, which
+# the project then owns (wf/apply.sh changes it). The task labels below are the same on both hosts.
 
 repos:
-  app:
-    owner: operator
-    private: true
-    collaborators: {bot-dev: write, bot-review: write, bot-merge: write}
-    settings:
-      has_issues: false            # tasks live in the tasks repository, not here
-      has_wiki: false
-      has_projects: false
-      has_pull_requests: true
-      has_actions: true
-      default_delete_branch_after_merge: true
-      default_merge_style: squash
-      allow_squash_merge: true
-      allow_merge_commits: false
-      allow_rebase: false
-      allow_rebase_explicit: false
-      allow_fast_forward_only_merge: false
-    protection:
-      main:
-        enable_push: false
-        enable_status_check: true
-        status_check_contexts: ["ci / ci (pull_request)"]
-        enable_merge_whitelist: true
-        merge_whitelist_usernames: [operator, bot-merge]
-        required_approvals: 0                      # per-path approval comes from CODEOWNERS requests
-        enable_approvals_whitelist: true
-        approvals_whitelist_username: [bot-review, operator]
-        block_on_rejected_reviews: true
-        block_on_official_review_requests: true
-        block_on_outdated_branch: true
-        dismiss_stale_approvals: true
-        require_signed_commits: false
-        # false: operator (the only repo admin) can force-merge; with true NOBODY can force-merge (tested).
-        # Direct pushes to main stay refused for the owner too (enable_push: false, row G4).
-        # The bots are Write collaborators, not admins, so they stay fully bound by the rules.
-        apply_to_admins: false
-        # The class C globs (of the project's .claude/wf.json) go into protected_file_patterns. A PR touching them cannot be merged by anyone except
-        # operator with force_merge (rows S15-S17), whatever the review requests, reviews or statuses say (row F1).
-        # This is what makes class C safe against a PR author who strips the review request or forges the CI status.
-        protect_class_c: true
-    webhooks:
-      - path: /app
-        events: [push, pull_request, pull_request_review_approved, pull_request_review_rejected,
-                 pull_request_review_comment, pull_request_comment, pull_request_review_request]   # discord type: no action_run_* events
-      - path: /ci                  # Actions run events exist only on generic hook types (see docs/findings.md, item 6)
-        type: forgejo
-        events: [action_run_failure, action_run_recover, action_run_success]
-
   tasks:
-    owner: operator
-    private: true
-    collaborators: {bot-dev: write}          # bot-review has no access; bot-merge has none either
-    settings:
-      has_issues: true
-      has_wiki: false
-      has_projects: false
-      has_pull_requests: false
-      has_actions: false
-    protection:
-      main:
-        enable_push: true
-        enable_push_whitelist: true
-        push_whitelist_usernames: [operator]
-        apply_to_admins: true
     labels:
       - {name: "risk:A", color: "0e8a16"}
       - {name: "risk:B", color: "fbca04"}
@@ -167,4 +71,3 @@ repos:
       - {name: "review:operator", color: "b60205"}    # the hook asks operator for a review of this task's PR
       - {name: "status:todo", color: "bfd4f2"}        # a new task; the hook sets in-review when the PR opens, the merge closes it
       - {name: "status:in-review", color: "5319e7"}
-    milestones: ["bench-1"]

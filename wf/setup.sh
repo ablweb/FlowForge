@@ -1,5 +1,5 @@
 #!/bin/bash
-# setup.sh PROJECT_DIR: puts a mounted project on the forge. Its app repository (profile `app` of wf.yml: collaborators, settings,
+# setup.sh PROJECT_DIR: puts a mounted project on the forge. Its app repository (profile `app` of host-forgejo.yml: collaborators, settings,
 # protection with the project's own class C as protected files, webhooks) is seeded with the project's history (its HEAD becomes
 # main); its tasks repository gets the profile `tasks` (labels, milestones). Both are named in the project's .claude/wf.json. Safe to
 # rerun: a repository that has content keeps it, the rules are set again. The accounts come from `make bootstrap`; the mounted files

@@ -17,7 +17,11 @@ import sys
 import yaml
 
 HERE = pathlib.Path(__file__).resolve().parent
-CFG = yaml.safe_load((HERE / "wf.yml").read_text())
+def merged(a, b):   # b's keys added to a's, key by key
+    return {k: merged(a[k], b[k]) if isinstance(a.get(k), dict) and isinstance(b.get(k), dict) else b.get(k, a.get(k)) for k in [*a, *(k for k in b if k not in a)]}
+CFG = {}
+for _f in ("wf.yml", "host-forgejo.yml"):   # the defaults of every project, then the Forgejo host's stack and rules
+    CFG = merged(CFG, yaml.safe_load((HERE / _f).read_text()))
 TEMPLATE = HERE.parent / "template"
 PACKS = pathlib.Path(os.environ.get("WF_PACKS") or HERE.parent / "packs")   # the language packs (packs/<name>/detect.py, reader.py): the optional part; nothing outside it names a language
 sys.dont_write_bytecode = True

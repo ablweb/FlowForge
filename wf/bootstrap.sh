@@ -1,5 +1,5 @@
 #!/bin/bash
-# Idempotent: creates accounts, repos, settings, protection, labels, milestones and webhooks from wf/wf.yml.
+# Idempotent: creates accounts, repos, settings, protection, labels, milestones and webhooks from wf/host-forgejo.yml.
 # usage: bootstrap.sh            (whole environment)
 # Sourced by env-check.sh, which calls provision_repo NAME PROFILE to build scratch copies of a profile.
 set -euo pipefail

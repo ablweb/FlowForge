@@ -1,6 +1,6 @@
 # Shared helpers for the wf scripts (bash). Source it, do not execute it.
 # The secret handling, the API and git helpers are the template's (template/.claude/hooks/lib.sh, the pipeline's own copy);
-# this adds what only the stack scripts need. The forge address comes from wf.yml here.
+# this adds what only the stack scripts need. The forge address comes from host-forgejo.yml here.
 
 WF_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$WF_ROOT/template/.claude/hooks/lib.sh"

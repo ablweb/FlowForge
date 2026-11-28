@@ -71,7 +71,8 @@
       "wf/setup.sh",
       "wf/init.sh",
       "wf/bootstrap.sh",
-      "wf/forgejo.sh"
+      "wf/forgejo.sh",
+      "wf/host-forgejo.yml"
     ]
   },
   "lab": {

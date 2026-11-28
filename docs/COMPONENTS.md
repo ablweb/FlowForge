@@ -22,18 +22,19 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Mailpit (UI :8025, SMTP :1025), webhook receiver (`wf/receiver.py`) | only with `notify: true`: catch the forge's mails and the hook's emails, log the webhook posts and the hook's webhook notifications (Discord-shaped) |
 | `operator/sample-app` | the sample project (`wordtools`): protected `main`, squash only, review requests from `CODEOWNERS` |
 | `operator/sample-tasks` | private; its issues are the tasks (labels `risk:`, `status:`); only `operator` and `bot-dev` see it |
-| Accounts (`wf.yml`) | `wf-admin` (scripts), `operator` (human proxy, owner, force-merge), `bot-dev`, `bot-review`, `bot-merge` |
+| Accounts (`host-forgejo.yml`) | `wf-admin` (scripts), `operator` (human proxy, owner, force-merge), `bot-dev`, `bot-review`, `bot-merge` |
 
 ## 2. Tooling (`wf/`)
 
 | Group | File | Role |
 |---|---|---|
-| Config | `wf.yml` | ports, images, accounts and scopes; defaults a project starts from (risk classes, agent classes and roles, CI); the forge rules of the two repositories; the sample |
-| | `cfg.py` | reads `wf.yml` and a project's `.claude/wf.json`; writes the first `wf.json`; renders `settings.json`, `CODEOWNERS`, the CI file (one job per CI component) and the protected-file patterns; finds the language pack of a folder and the readers of a project; checks rules |
+| Config | `wf.yml` | the defaults a project starts from (risk classes, agent classes and roles, policy, CI) and the task labels: the core's, whatever the host |
+| | `host-forgejo.yml` | the Forgejo host's ports, images, accounts and scopes, the forge rules of the two repositories and the sample (the layer `host-forgejo`; `cfg.py` merges it into `wf.yml`) |
+| | `cfg.py` | reads `wf.yml`, `host-forgejo.yml` and a project's `.claude/wf.json`; writes the first `wf.json`; renders `settings.json`, `CODEOWNERS`, the CI file (one job per CI component) and the protected-file patterns; finds the language pack of a folder and the readers of a project; checks rules |
 | | `packs/<name>/` | a language pack (node, go, rust, python): `detect.py` (marker files, job image, test commands) and `reader.py` (what the architecture model reads); the only place that names a language |
 | | `lib.sh` | helpers of the stack scripts, on top of the template's `lib.sh` |
 | Stack | `forgejo.sh` | `up`, `down`, `status`, `reset`, `gc`; `api` and `git` helpers |
-| | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `wf.yml` (idempotent); the six benchmark tasks |
+| | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `host-forgejo.yml` (idempotent); the six benchmark tasks |
 | Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
 | | `mount.sh` | (`--host forgejo|github`, `--profile agents|ci`) gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
 | | `layers.json` | what each layer holds and which layers a profile has (read by `mount.sh` and `upgrade.sh`; the packages are built from it) |

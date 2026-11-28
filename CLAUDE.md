@@ -8,7 +8,7 @@ packet, verdict); the forge merges. Read `README.md` and `docs/usage.md` (what a
 
 - You are the Operator. Start agents with the Agent tool, never `claude -p`. Run in default permission mode, not auto.
 - The docs of `dev/` use only terms of `dev/GLOSSARY.md`; add a new term there first. Keep every doc number (rows, seconds) true to the last run.
-- The user's docs (`README.md`, `docs/`) are short and plain: the line under the README title is the GitHub description (`wf/release.sh` reads it); the benchmark numbers of the README and `docs/benchmark.md` come from `docs/data/`.
+- The user's docs (`README.md`, `docs/`) are short and plain: the line under the README title is the GitHub description (`wf/release.sh` reads it); the packages carry `README.md` and `docs/usage.md` only (no `you`/`I`, one command per code snippet, no comments in commands); the benchmark numbers of `docs/benchmark.md` come from `docs/data/`.
 - Commit only when the user says so. Answers short. No new mechanism without a measured need.
 - Permissions live in one place (Claude Code's settings and agent files). A gap in Claude Code becomes a documented operator
   requirement, not a second enforcement layer. Agents are never told what they may not touch: the system refuses.

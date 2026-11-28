@@ -100,7 +100,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 
 | Path | Content |
 |---|---|
-| `docs/` | the user's documentation: `usage.md`, `benchmark.md`, and `data/` with `benchmarks.xml` (prices) and the benchmark runs' tables (`bench.sh collect` writes `bench-last.txt`) |
+| `docs/` | the user's documentation (a package carries `README.md` and `docs/usage.md` only): `usage.md`, `benchmark.md`, and `data/` with `benchmarks.xml` (prices) and the benchmark runs' tables (`bench.sh collect` writes `bench-last.txt`) |
 | `dev/` | this folder: the references for working on the project; `data/` the last result table of each check, `architecture.dsl` the hand-written Structurizr model of the current state |
 | `~/.local/state/wf/run/` (`WF_STATE` moves it) | access tokens (mode 700), the runner's data, the receiver log, the podman socket, the notification channels (`notify-url`, `notify-mail`), the hook's state (strikes, packet heads, the notes of the tasks) |
 | `.wf/` (not in git) | check outputs, `runs/`, `archive-*` of superseded attempts; no secret |

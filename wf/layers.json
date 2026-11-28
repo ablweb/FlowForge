@@ -18,7 +18,7 @@
       "packs",
       "wf/install.sh",
       "README.md",
-      "docs"
+      "docs/usage.md"
     ]
   },
   "agents": {
@@ -87,7 +87,7 @@
       "tasks-repo",
       "wf/package.sh",
       "wf/release.sh",
-      "dev"
+      "docs/data/benchmarks.xml"
     ]
   },
   "profiles": {

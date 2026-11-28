@@ -7,11 +7,11 @@ what each layer holds (mount and upgrade read it for the template files, the pac
 
 | Layer | What it holds | Size (lines of code and config, 2026-11-28) |
 |---|---|---|
-| `core` | the forge tool (`forge`, `lib.sh`, `paths.py`), `mount.sh`, `apply.sh`, `upgrade.sh`, `land.sh`, `status.sh`, `cfg.py`, `wf.yml` (the defaults of every project and the task labels), the language packs; `README.md` and `docs/` (the user's documentation: usage, benchmark and its data) | 1262 |
+| `core` | the forge tool (`forge`, `lib.sh`, `paths.py`), `mount.sh`, `apply.sh`, `upgrade.sh`, `land.sh`, `status.sh`, `cfg.py`, `wf.yml` (the defaults of every project and the task labels), the language packs; `README.md` and `docs/usage.md`, the documentation of a package (the rest of `docs/`, the benchmark results, and `dev/` stay in the repository) | 1262 |
 | `agents` | the agent files, the pipeline hook and its scripts (`agent-done.sh`, `agent-start.sh`, `before-agent.sh`, `jail.sh`, `review-run.sh`, `model.py`), the operator's skill, the CLAUDE.md skeleton, the opt-in shell role (`developer-shell.md`, `agent-bash.sh`); `task.sh`, `approve.sh`, `waive.sh`, `notify.sh` | 783 |
 | `host-github` | `host-github.sh`, the GitHub CI file, `github-setup.sh` | 287 |
 | `host-forgejo` | `host-forgejo.sh`, the Forgejo CI file, the stack and its setup (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `init.sh`), `host-forgejo.yml` (the stack's ports, images and accounts and the forge rules of the two repositories), `Containerfile.wf-tools` (the job image) | 593 |
-| `lab` | the checks, the benchmark, the sample project, the receiver, `package.sh`, `release.sh`: what tests and releases this project; `dev/`, the references of its own development | 2011 |
+| `lab` | the checks, the benchmark, the sample project, the receiver, `package.sh`, `release.sh`: what tests and releases this project; `docs/data/benchmarks.xml`, the prices `bench.sh` reads | 2012 |
 
 ## The profiles
 
@@ -26,9 +26,9 @@ Three packages, each nested in the next, each a tarball built by `wf/package.sh`
 
 | Package | Layers | Profiles it holds | Files |
 |---|---|---|---|
-| `wf-ci` | `core`, `host-github`, `host-forgejo` | `ci` | 43 |
-| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 62 |
-| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample, `dev/`) | `ci`, `agents` | 106 |
+| `wf-ci` | `core`, `host-github`, `host-forgejo` | `ci` | 36 |
+| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 55 |
+| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample) | `ci`, `agents` | 89 |
 
 A user downloads one. Both hosts are in each (a few hundred lines), and the host is chosen when installing: `./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]`.
 The tarball is the tool kit: unpack it anywhere, the tools stay there and `install.sh` (which checks `git`, `jq`, `curl`, `python3` with `yaml`, and `bwrap` for the agents profile, then runs `mount.sh`) copies the
@@ -45,7 +45,7 @@ and `SHA256SUMS` covers the three. The checks `PK1` to `PK3` (`phase2-check.sh p
 
 ## Release
 
-`wf/release.sh OWNER/REPO` publishes the packages as the GitHub release `v<VERSION>` of a public repository of the operator's account (the operator's token of the state folder; the repository's description is the line under the title of `README.md`); it refuses an existing tag, so a release is replaced by deleting the old release and its tag first. Published: `v0.1.1` of `ablweb/FlowForge` (2026-11-28; `v0.1.0` was published as `ablweb/agentforge-wf` the same day and replaced).
+`wf/release.sh OWNER/REPO` publishes the packages as the GitHub release `v<VERSION>` of a public repository of the operator's account (the operator's token of the state folder; the repository's description is the line under the title of `README.md`); it refuses an existing tag, so a release is replaced by deleting the old release and its tag first. Published: `v0.1.2` of `ablweb/FlowForge` (2026-11-28); `v0.1.0` (then `ablweb/agentforge-wf`) and `v0.1.1` were published the same day and deleted. The documentation of a package is `README.md` and `docs/usage.md`.
 
 ## Not done yet
 

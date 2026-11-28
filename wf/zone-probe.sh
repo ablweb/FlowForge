@@ -1,5 +1,5 @@
 #!/bin/bash
-# zone-probe.sh prepare|verify CHECKOUT [shell]: live check of the agent zone (docs/phase2.md, "Agents without shell or git").
+# zone-probe.sh prepare|verify CHECKOUT [shell]: live check of the agent zone (dev/phase2.md, "Agents without shell or git").
 #   shell    for a role marked `shell: true` (developer-shell): the shell probes S1 to S6 replace B1; the operator gives the prompt to that subagent. Its Bash must run in the jail:
 #            the worktree writable, nothing outside it, no network, no canary readable. verify then checks S1 ok and S4 and S6 refused, and that nothing was written outside.
 #   prepare  puts canary files outside the zone (home, Claude Code's /tmp/claude-<uid>, the state folder) and prints the prompt

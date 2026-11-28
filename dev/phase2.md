@@ -1,6 +1,6 @@
 # Phase 2: native baseline
 
-Start with [review.md](review.md) (what the benchmark runs show) and [GLOSSARY.md](GLOSSARY.md) (terms). This file is the design record of the
+Start with [benchmark.md](../docs/benchmark.md) (what the benchmark runs show) and [GLOSSARY.md](GLOSSARY.md) (terms). This file is the design record of the
 current state: the flow, the checks, why it is built this way, the limits. The history is in `git log`.
 
 Claude Code's own workflow, no dispatcher: the operator is whoever runs the main session, developer and reviewer subagents do the
@@ -70,7 +70,7 @@ through the app: `wf/zone-probe.sh` (the zone) and an operator session in a moun
 
 ## Baseline (T2: the numbers a dispatcher has to beat)
 
-The six benchmark tasks, one operator session, agents only, model `claude-sonnet-5-5`, cost = tokens times the model's prices (`data/benchmarks.xml`):
+The six benchmark tasks, one operator session, agents only, model `claude-sonnet-5-5`, cost = tokens times the model's prices (`../docs/data/benchmarks.xml`):
 `wf/bench.sh prepare --pt` makes the arm of the ponytail rules: the project has the role `pt-developer` and the operator starts it in place of the developer; the table counts its agents as the developer and ends with the lines each PR added and deleted (tests included).
 
 | Task | Class | Agent cost | Requests | CI runs | Review |
@@ -85,4 +85,4 @@ The six benchmark tasks, one operator session, agents only, model `claude-sonnet
 
 Against T1, the scripted launcher (one `claude -p` session per role): $0.340 against $0.480, 47 requests against 85, 6 operator touches against 16.
 Most of the saving is the cheaper cache-write price class of subagents; the work saving is the hook taking the forge steps from the developer.
-The operator's own cost is not measured. See [review.md](review.md).
+The operator's own cost is not measured. See [benchmark.md](../docs/benchmark.md).

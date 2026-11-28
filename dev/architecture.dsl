@@ -1,9 +1,9 @@
 /*
  * C4 model (Structurizr DSL) of the CURRENT state of ~/Projects/agentForge: the `wf` workflow project,
- * as built in docs/findings.md and docs/phase2.md (phase 2, tested 2026-11-11). The old Python supervisor (`forge/`, now in
+ * as built in dev/findings.md and dev/phase2.md (phase 2, tested 2026-11-11). The old Python supervisor (`forge/`, now in
  * ../agentForge.old) is not part of it. Not modelled because it does not exist yet: a dispatcher, managed
  * settings in /etc/claude-code, a GitHub host pass, per-task model/effort choice.
- * Render: structurizr-cli export -workspace docs/architecture.dsl -format mermaid  (or Structurizr Lite)
+ * Render: structurizr-cli export -workspace dev/architecture.dsl -format mermaid  (or Structurizr Lite)
  */
 workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with risk-class merge rules and a file-tools-only agent zone" {
 
@@ -31,7 +31,7 @@ workspace "agentForge wf (current state)" "Forgejo + Claude Code workflow with r
             bootstrap = container "bootstrap.sh" "Idempotent: accounts, tokens, repos, settings, protection, labels, milestones, webhooks from wf.yml. seed-tasks.sh loads wf/tasks/*.md as issues." "Bash"
             forgeTool = container "forge" "The pipeline's forge access: fixed verbs per role (dev, review); called by the hook, never by an agent. No commit status, review-request edit or comment-only review. Refuses class C pushes and files outside the checkout." "Bash"
             landSh = container "Operator tools" "Operator tools: land.sh (class C through a PR and a force-merge), apply.sh (rules), upgrade.sh (template files), mount.sh and setup.sh (a project onto the forge), task.sh (review labels from the operator policy), status.sh, approve.sh (the operator's own review), waive.sh (drop a review request in an exception)." "Bash"
-            envCheck = container "env-check.sh" "74-row regression of forge behaviour and forge tool (docs/data/env-check-last.txt); phase2-check.sh (65 rows) checks the hook, jail, mount and operator tools." "Bash" "Test"
+            envCheck = container "env-check.sh" "74-row regression of forge behaviour and forge tool (dev/data/env-check-last.txt); phase2-check.sh (65 rows) checks the hook, jail, mount and operator tools." "Bash" "Test"
             template = container "template/" "What mount.sh copies into a project: .claude/agents (developer, tester, reviewer), .claude/skills/wf-operator, .claude/hooks (pipeline hook, agent-start, before-agent, forge tool, jail, helpers), the CI file, a CLAUDE.md skeleton; mount.sh generates settings.json, wf.json and CODEOWNERS. sample-app/ is a plain project pushed with it mounted." "Files" "Config"
             hook = container "agent-done.sh" "SubagentStop hook, host side: developer finished -> formats and commits its files on agent/t<N>, rebase, jailed quick check, push, PR, merge scheduled, wait for CI (red goes back to the developer), review packet; reviewer finished -> posts the verdict of its final message." "Bash"
             subagents = container "Developer and reviewer subagents" "Claude Code subagents started by the operator; the developer in its own git worktree. File tools only (no shell, no git, no network); read and write allowed only on src, tests, docs and top-level *.md; no forge access." "Claude Code permissions" "Agent"

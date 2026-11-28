@@ -5,13 +5,13 @@ what each layer holds (mount and upgrade read it for the template files, the pac
 
 ## The layers
 
-| Layer | What it holds | Size (lines, 2026-11-27) |
+| Layer | What it holds | Size (lines of code and config, 2026-11-28) |
 |---|---|---|
-| `core` | the forge tool (`forge`, `lib.sh`, `paths.py`), `mount.sh`, `apply.sh`, `upgrade.sh`, `land.sh`, `status.sh`, `cfg.py`, `wf.yml` (the defaults of every project and the task labels), the language packs | 1262 |
+| `core` | the forge tool (`forge`, `lib.sh`, `paths.py`), `mount.sh`, `apply.sh`, `upgrade.sh`, `land.sh`, `status.sh`, `cfg.py`, `wf.yml` (the defaults of every project and the task labels), the language packs; `README.md` and `docs/` (the user's documentation: usage, benchmark and its data) | 1262 |
 | `agents` | the agent files, the pipeline hook and its scripts (`agent-done.sh`, `agent-start.sh`, `before-agent.sh`, `jail.sh`, `review-run.sh`, `model.py`), the operator's skill, the CLAUDE.md skeleton, the opt-in shell role (`developer-shell.md`, `agent-bash.sh`); `task.sh`, `approve.sh`, `waive.sh`, `notify.sh` | 783 |
 | `host-github` | `host-github.sh`, the GitHub CI file, `github-setup.sh` | 287 |
-| `host-forgejo` | `host-forgejo.sh`, the Forgejo CI file, the stack and its setup (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `init.sh`), `host-forgejo.yml` (the stack's ports, images and accounts and the forge rules of the two repositories) | 580 |
-| `lab` | the checks, the benchmark, the sample project, the receiver: what tests this project, never shipped to a user | 2008 |
+| `host-forgejo` | `host-forgejo.sh`, the Forgejo CI file, the stack and its setup (`forgejo.sh`, `bootstrap.sh`, `setup.sh`, `init.sh`), `host-forgejo.yml` (the stack's ports, images and accounts and the forge rules of the two repositories), `Containerfile.wf-tools` (the job image) | 593 |
+| `lab` | the checks, the benchmark, the sample project, the receiver, `package.sh`, `release.sh`: what tests and releases this project; `dev/`, the references of its own development | 2011 |
 
 ## The profiles
 
@@ -26,9 +26,9 @@ Three packages, each nested in the next, each a tarball built by `wf/package.sh`
 
 | Package | Layers | Profiles it holds | Files |
 |---|---|---|---|
-| `wf-ci` | `core`, `host-github`, `host-forgejo` | `ci` | 38 |
-| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 57 |
-| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample) | `ci`, `agents` | 90 |
+| `wf-ci` | `core`, `host-github`, `host-forgejo` | `ci` | 43 |
+| `wf-agents` | `wf-ci` and `agents` | `ci`, `agents` | 62 |
+| `wf-full` | `wf-agents` and `lab` (the checks, the benchmark, the sample, `dev/`) | `ci`, `agents` | 106 |
 
 A user downloads one. Both hosts are in each (a few hundred lines), and the host is chosen when installing: `./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]`.
 The tarball is the tool kit: unpack it anywhere, the tools stay there and `install.sh` (which checks `git`, `jq`, `curl`, `python3` with `yaml`, and `bwrap` for the agents profile, then runs `mount.sh`) copies the
@@ -43,8 +43,12 @@ and `SHA256SUMS` covers the three. The checks `PK1` to `PK3` (`phase2-check.sh p
   checks and the sample belong to the lab.
 - A project records its profile (`profile` in `.claude/wf.json`, absent means `agents`) and its host (`forge.host`); `upgrade.sh` then brings exactly the files of that profile and host up to date. A project grows from `ci` to `agents` by installing the bigger package over it: `mount.sh` only adds.
 
+## Release
+
+`wf/release.sh OWNER/REPO` publishes the packages as the GitHub release `v<VERSION>` of a public repository of the operator's account (the operator's token of the state folder; the repository's description is the line under the title of `README.md`); it refuses an existing tag, so a release is replaced by deleting the old release and its tag first. Published: `v0.1.1` of `ablweb/FlowForge` (2026-11-28; `v0.1.0` was published as `ablweb/agentforge-wf` the same day and replaced).
+
 ## Not done yet
 
 - The forge side of moving a project from `ci` to `agents`: `mount.sh --profile agents` over a `ci` project adds the agents' files and the agents' part of `wf.json` and changes nothing that exists (check M26), but the tasks repository is made by `setup.sh` or `github-setup.sh`, and that run on a project that was set up with `ci` is not checked.
-- Publishing: `wf/release.sh OWNER/REPO` (a public GitHub repository of the operator's account, release `v0.1.0`) is written but has not run: GitHub answers 401 "Bad credentials" to the operator token of the state folder (from 2026-11-20), so nothing is published and no tag exists. The token needs renewing first (see the header of `github-setup.sh`).
+- A local Forgejo from a package: `init.sh` builds the job image (`Containerfile.wf-tools`, in `host-forgejo`) and `bootstrap.sh` seeds the sample and starts the receiver (`lab`), so it needs `wf-full`; not run live from an unpacked package.
 - The `ci` profile on Forgejo mounts and sets up (`setup.sh` skips the tasks repository) but is checked only on GitHub's side of `mount.sh` (checks M23 and M24), not live.

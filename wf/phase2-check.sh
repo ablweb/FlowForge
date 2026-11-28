@@ -1,5 +1,5 @@
 #!/bin/bash
-# Phase 2 checks without a model (docs/phase2.md). usage: phase2-check.sh hook | autoreview | model | components | hookpar | jail | mount | project | github | all
+# Phase 2 checks without a model (dev/phase2.md). usage: phase2-check.sh hook | autoreview | model | components | hookpar | jail | mount | project | github | all
 #   hook     the project's .claude/hooks/agent-done.sh on a scratch repo, driven with synthetic SubagentStop input; CI runs for real
 #   components  a project with two CI components on the forge: the hook per component, one CI job each, the job ci
 #   hookpar  two developer hooks at the same time on one repository
@@ -825,11 +825,11 @@ scenario_package() {
     && pass PK1 "package.sh builds the three packages (ci, agents, full) from wf/layers.json with a SHA256SUMS that verifies; the same commit gives the same bytes; without --version the archives carry the number of the file VERSION" "$(oneline <<<"$o" | cut -c1-60)" || fail PK1 "package.sh" "rc=$rc $(oneline <<<"$o")"
   for p in ci agents full; do mkdir -p "$D/x/$p"; tar -xzf "$D/dist/wf-$p-$v.tar.gz" -C "$D/x/$p" --strip-components=1; done
   has() { [ -e "$D/x/$1/$2" ]; }   # PACKAGE PATH
-  for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE; do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
+  for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE README.md Containerfile.wf-tools $(cd "$WF_ROOT" && find docs -type f | sort); do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
   for f in template/.claude/agents/developer.md template/.claude/hooks/agent-done.sh template/.claude/hooks/jail.sh template/.claude/hooks/agent-bash.sh wf/task.sh wf/approve.sh; do has ci $f && bad+=" ci:has:$f"; for p in agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
-  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh sample-app/Makefile tasks-repo/README.md; do for p in ci agents; do has $p $f && bad+=" $p:has:$f"; done; has full $f || bad+=" full:missing:$f"; done
+  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh sample-app/Makefile tasks-repo/README.md dev/RULES.md; do for p in ci agents; do has $p $f && bad+=" $p:has:$f"; done; has full $f || bad+=" full:missing:$f"; done
   [ "$(sed -n 's/^profiles=//p' "$D/x/ci/PACKAGE")" = ci ] && [ "$(sed -n 's/^profiles=//p' "$D/x/agents/PACKAGE")" = "ci agents" ] && [ "$(sed -n 's/^profiles=//p' "$D/x/full/PACKAGE")" = "ci agents" ] || bad+=" PACKAGE-profiles"
-  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts; full adds the checks, the benchmark and the sample" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
+  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts; full adds the checks, the benchmark, the sample and dev/; the README and every file of docs/ are in all three" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
   bad=
   for p in ci agents full; do   # each package installed on a project, and used from its own folder (the repository is not on its path)
     proj=$D/proj-$p; rm -rf "$proj"; mkdir -p "$proj/src"; printf '"""m"""\n' >"$proj/src/m.py"; printf 'x\n' >"$proj/requirements.txt"; git -C "$proj" init -q -b main

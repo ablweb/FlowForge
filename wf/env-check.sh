@@ -3,7 +3,7 @@
 # usage: env-check.sh [quick]     quick = static checks only (16 rows, about 8 s); default also runs the PR scenarios
 # Scenarios run on scratch copies (envcheck-app, envcheck-tasks, envcheck-gh) built from the same wf.yml
 # profiles, so sample-app and sample-tasks are never modified. KEEP=1 keeps the scratch repos.
-# Rows: PASS/FAIL are checks. INFO rows (P*, G*) are probes whose answer goes to docs/findings.md.
+# Rows: PASS/FAIL are checks. INFO rows (P*, G*) are probes whose answer goes to dev/findings.md.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/bootstrap.sh"
 set +e

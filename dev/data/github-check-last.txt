@@ -1,4 +1,4 @@
-# phase2-check github, 2026-11-21, ablweb/wf-spike (23 minutes). Not a green run: GH08, GH09 and GH11 failed on calls that never connected to GitHub (GHT8: 6 failed for good; GH08 could not create or read its task, GH11 could not write its review packet). The run before this one (20 minutes) passed 14 of 16 rows with 2 such calls; the other runs of the day are in docs/findings.md.
+# phase2-check github, 2026-11-21, ablweb/wf-spike (23 minutes). Not a green run: GH08, GH09 and GH11 failed on calls that never connected to GitHub (GHT8: 6 failed for good; GH08 could not create or read its task, GH11 could not write its review packet). The run before this one (20 minutes) passed 14 of 16 rows with 2 such calls; the other runs of the day are in dev/findings.md.
 ID    RESULT CHECK                                                                    DETAIL
 ----- ----- ------------------------------------------------------------------------ ------
 GH01  PASS  the operator and both Apps reach the repository and its tasks repository ablweb/wf-spike

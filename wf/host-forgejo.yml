@@ -80,7 +80,7 @@ repos:
       - path: /app
         events: [push, pull_request, pull_request_review_approved, pull_request_review_rejected,
                  pull_request_review_comment, pull_request_comment, pull_request_review_request]   # discord type: no action_run_* events
-      - path: /ci                  # Actions run events exist only on generic hook types (see docs/findings.md, item 6)
+      - path: /ci                  # Actions run events exist only on generic hook types (see dev/findings.md, item 6)
         type: forgejo
         events: [action_run_failure, action_run_recover, action_run_success]
 

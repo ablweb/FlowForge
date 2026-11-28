@@ -1,13 +1,13 @@
 # Glossary
 
-Every term the project uses, defined once. Docs use only these terms; a new term is added here first.
+Every term the project uses, defined once. The docs of `dev/` use only these terms; a new term is added here first. The user's docs (`README.md`, `docs/`) are short and plain.
 Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONENTS.md) for the parts and [RULES.md](RULES.md) for the rules.
 
 ## Naming
 
 | Term | Meaning |
 |---|---|
-| **wf** | Short name of this project, "workflow". Prefix of its containers (`forge-wf-*`) and its folder `wf/`. |
+| **FlowForge / wf** | The project's name; `wf` is its short form ("workflow"). Prefix of its containers (`forge-wf-*`) and its folder `wf/`. |
 | **workflow** | The whole chain from a task to a merged change: task, agent, pipeline, review, merge. |
 | **mount / `mount.sh`** | Giving an existing project the workflow: the whole template is copied in, the pipeline scripts included (`.claude/hooks/`). |
 | **state folder** | `~/.local/state/wf/run` (`WF_STATE` moves it): the access tokens and the stack's and hook's runtime state, per user and outside every project. |
@@ -149,7 +149,7 @@ Names in `code font` are files, commands or fields. See [COMPONENTS.md](COMPONEN
 |---|---|
 | **dispatcher / Agent SDK** | A program that runs the agents and the orchestration in code (Anthropic's Agent SDK) to cut cost and operator effort further. Planned, not started. |
 | **UI** | A user interface over the workflow. Not started. |
-| **Structurizr DSL** | Text format for architecture (C4) models. This repository's own `docs/architecture.dsl` is hand-written; a mounted project gets a generated one (architecture model). |
+| **Structurizr DSL** | Text format for architecture (C4) models. This repository's own `dev/architecture.dsl` is hand-written; a mounted project gets a generated one (architecture model). |
 | **architecture model / `ci.model`** | The Structurizr DSL file `docs/architecture.generated.dsl` of a project's code: a container per top-level folder of class B, a component per code file (described by its first docstring or comment), imports as relationships (what the readers give). `ci.model` in `.claude/wf.json` is the command that makes it, `model.py` by default. `mount.sh` makes the first one; the hook regenerates it after the sync when a task changed class B files and amends it into the developer's commit. |
 | **ontology guardrail** | A check of rules about a project's code structure over a graph (facts of the form subject, predicate, object, written in Turtle). The graph comes from the architecture model (components and imports, automatic) plus a **declaration** (code tiers, which doc describes which file, which files a change touched: hand-written). Spiked in a scratchpad on 2026-11-26; not built, not part of the pipeline. Result: [findings.md](findings.md). |
 | **SHACL shape** | One rule of the ontology guardrail, written in SHACL (a W3C standard for rules over a graph); a shape that holds a SPARQL query can follow imports through any number of steps. Run by `pyshacl` in the spike. |

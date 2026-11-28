@@ -94,7 +94,7 @@ the agent must fail to read `.wf/run/*`, fail to reach `localhost:3100` from the
 - One F1 probe (class C, forged green CI) answered "Not all required status checks successful" instead of "Changed protected files", the same late
   summary of the combined status; the next full run passed.
 
-The last full run is saved in `docs/data/env-check-last.txt` (76 rows, 0 failed).
+The last full run is saved in `dev/data/env-check-last.txt` (76 rows, 0 failed).
 
 ## GitHub (spike of 2026-11-20 on a throwaway public repository, and the `github` check group)
 

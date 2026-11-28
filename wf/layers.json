@@ -18,10 +18,7 @@
       "packs",
       "wf/install.sh",
       "README.md",
-      "docs/GLOSSARY.md",
-      "docs/COMPONENTS.md",
-      "docs/RULES.md",
-      "docs/packaging.md"
+      "docs"
     ]
   },
   "agents": {
@@ -72,7 +69,8 @@
       "wf/init.sh",
       "wf/bootstrap.sh",
       "wf/forgejo.sh",
-      "wf/host-forgejo.yml"
+      "wf/host-forgejo.yml",
+      "Containerfile.wf-tools"
     ]
   },
   "lab": {
@@ -88,7 +86,8 @@
       "sample-app",
       "tasks-repo",
       "wf/package.sh",
-      "wf/release.sh"
+      "wf/release.sh",
+      "dev"
     ]
   },
   "profiles": {

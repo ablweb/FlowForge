@@ -40,6 +40,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `layers.json` | what each layer holds and which layers a profile has (read by `mount.sh` and `upgrade.sh`; the packages are built from it) |
 | | `install.sh` | the installer of a package: checks the tools, refuses a profile the package does not hold, runs `mount.sh --host H --profile P`; it is copied to the root of each package |
 | | `package.sh` | builds the three packages as reproducible tarballs with a `SHA256SUMS` from `layers.json` (`--version`, `--out`) |
+| | `release.sh` | publishes the packages as a GitHub release `v<VERSION>` of a repository of the operator's account (makes it public when it does not exist, pushes HEAD to `main`, attaches the three archives and `SHA256SUMS`; `--dry` builds and reads only) |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
 | | `github-setup.sh` | the GitHub counterpart of `setup.sh` for a project mounted with `--host github`: the two repositories must exist (empty is fine); sets squash only with auto-merge, the ruleset (code owner review; `ci` and `wf/review` required, each pinned to its App; the operator on the bypass list), the labels, and pushes the history when the repository is empty |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |

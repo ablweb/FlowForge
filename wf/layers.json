@@ -87,7 +87,8 @@
       "wf/tasks",
       "sample-app",
       "tasks-repo",
-      "wf/package.sh"
+      "wf/package.sh",
+      "wf/release.sh"
     ]
   },
   "profiles": {

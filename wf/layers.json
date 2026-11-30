@@ -8,7 +8,7 @@
     "tools": [
       "wf/mount.sh",
       "wf/apply.sh",
-      "wf/upgrade.sh",
+      "wf/repair.sh",
       "wf/land.sh",
       "wf/status.sh",
       "wf/cfg.py",
@@ -35,8 +35,6 @@
       ".claude/skills/wf-operator/SKILL.md",
       "CLAUDE.md",
       ".claude/agents/developer-shell.md",
-      ".claude/agents/pt-developer.md",
-      ".claude/agents/pt-developer.LICENSE",
       ".claude/hooks/agent-bash.sh"
     ],
     "tools": [
@@ -70,7 +68,14 @@
       "wf/bootstrap.sh",
       "wf/forgejo.sh",
       "wf/host-forgejo.yml",
-      "Containerfile.wf-tools"
+      "Containerfile.wf-tools",
+      "wf/receiver.py"
+    ]
+  },
+  "ponytail": {
+    "template": [
+      ".claude/agents/pt-developer.md",
+      ".claude/agents/pt-developer.LICENSE"
     ]
   },
   "lab": {
@@ -79,7 +84,6 @@
       "wf/phase2-check.sh",
       "wf/bench.sh",
       "wf/seed-tasks.sh",
-      "wf/receiver.py",
       "wf/zone-probe.sh",
       "wf/dsl-check.py",
       "wf/tasks",
@@ -88,15 +92,6 @@
       "wf/package.sh",
       "wf/release.sh",
       "docs/data/benchmarks.xml"
-    ]
-  },
-  "profiles": {
-    "ci": [
-      "core"
-    ],
-    "agents": [
-      "core",
-      "agents"
     ]
   },
   "packages": {
@@ -116,7 +111,7 @@
       "host-github",
       "host-forgejo",
       "agents",
-      "lab"
+      "ponytail"
     ]
   }
 }

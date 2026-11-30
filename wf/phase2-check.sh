@@ -435,11 +435,11 @@ scenario_mount() {
   [ $rc = 2 ] && cmp -s "$N/.claude/wf.json" "$W/wf.keep" && grep -q 'never the agents' <<<"$out" \
     && pass M10 "apply.sh refuses a rule that gives class C to the agents, .claude/wf.json unchanged" || fail M10 "refuse class C for agents" "rc=$rc $(oneline <<<"$out")"
   printf '# mine\n' >>"$P/.claude/agents/developer.md"; rm "$P/.claude/hooks/lib.sh"
-  out=$("$WF_ROOT/wf/upgrade.sh" "$P" 2>&1); rc=$?; o2=$("$WF_ROOT/wf/upgrade.sh" "$P" --apply --local 2>&1); local rc2=$?
+  out=$("$WF_ROOT/wf/repair.sh" "$P" --check 2>&1); rc=$?; o2=$("$WF_ROOT/wf/repair.sh" "$P" 2>&1); local rc2=$?
   [ $rc = 1 ] && grep -q 'differs: .claude/agents/developer.md' <<<"$out" && grep -q 'missing: .claude/hooks/lib.sh' <<<"$out" && [ $rc2 = 0 ] \
     && cmp -s "$P/.claude/agents/developer.md" "$WF_ROOT/template/.claude/agents/developer.md" && cmp -s "$P/.claude/hooks/lib.sh" "$WF_ROOT/template/.claude/hooks/lib.sh" && [ "$(stat -c %a "$P/.claude/hooks/lib.sh")" = "$(stat -c %a "$WF_ROOT/template/.claude/hooks/lib.sh")" ] \
-    && "$WF_ROOT/wf/upgrade.sh" "$P" >/dev/null 2>&1 && [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] \
-    && pass M11 "upgrade.sh reports the template files that differ or are missing, --apply replaces them (CLAUDE.md untouched), then nothing is out of date" || fail M11 "upgrade a mounted project" "rc=$rc rc2=$rc2 $(oneline <<<"$out $o2")"
+    && "$WF_ROOT/wf/repair.sh" "$P" --check >/dev/null 2>&1 && [ "$(cat "$P/CLAUDE.md")" = "my own rules" ] \
+    && pass M11 "repair.sh --check reports the wf files that differ or are missing, repair.sh replaces them by default (CLAUDE.md untouched), then nothing is out of date" || fail M11 "repair a mounted project" "rc=$rc rc2=$rc2 $(oneline <<<"$out $o2")"
   local e1 e2; e1=$(echo '{"agent_type":"developer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
   e2=$(echo '{"agent_type":"reviewer"}' | CLAUDE_PROJECT_DIR=$P "$P/.claude/hooks/agent-start.sh" | jq -r .hookSpecificOutput.additionalContext)
   sed 's/^tools:.*/tools: Read, Bash/' "$P/.claude/agents/developer.md" >"$P/.claude/agents/developer.md.x"; mv "$P/.claude/agents/developer.md.x" "$P/.claude/agents/developer.md"
@@ -511,7 +511,7 @@ scenario_mount() {
   [ "$(jq -r .ci.full "$PK/.claude/wf.json")" = "make ci" ] && ! grep -q detected <<<"$out" && [ ! -d "$PK/.claude/hooks/readers" ] && [ ! -e "$PK/docs/architecture.generated.dsl" ] \
     && (cd "$PK" && python3 .claude/hooks/model.py) && [ ! -e "$PK/docs/architecture.generated.dsl" ] \
     && [ "$(ls "$PKM/.claude/hooks/readers" | tr '\n' ' ')" = "node.py python.py " ] && [ "$(jq -r .ci.image "$PKM/.claude/wf.json")" = docker.io/library/node:22 ] && grep -q 'component "a.ts" "ui"' "$PKM/docs/architecture.generated.dsl" && grep -q 'component "m.py" "m"' "$PKM/docs/architecture.generated.dsl" \
-    && ! grep -rlEi 'package\.json|go\.mod|Cargo\.toml|pyproject|requirements\.txt|setup\.py|pytest|unittest|npm |golang|cargo' "$WF_ROOT"/wf/{mount,init,apply,upgrade,setup,lib}.sh "$WF_ROOT/wf/cfg.py" "$WF_ROOT/template/.claude" "$WF_ROOT/template/.forgejo" | grep -v __pycache__ | grep -q . \
+    && ! grep -rlEi 'package\.json|go\.mod|Cargo\.toml|pyproject|requirements\.txt|setup\.py|pytest|unittest|npm |golang|cargo' "$WF_ROOT"/wf/{mount,init,apply,repair,setup,lib}.sh "$WF_ROOT/wf/cfg.py" "$WF_ROOT/template/.claude" "$WF_ROOT/template/.forgejo" | grep -v __pycache__ | grep -q . \
     && [ "$(ls "$WF_ROOT"/packs/*/detect.py "$WF_ROOT"/packs/*/reader.py | wc -l)" = 8 ] \
     && pass M20 "language packs (packs/<name>/): the core names no language; with no pack mount.sh falls back to the defaults, writes no reader and the model writes nothing; with packs it copies the readers of the languages the project has files in (node before python when both markers are at the root) and the model reads them" || fail M20 "language packs" "$(oneline <<<"$out") | $(ls "$PKM/.claude/hooks/readers" 2>&1 | tr '\n' ' ') $(grep -rlEi 'package\.json|go\.mod|pyproject|pytest|unittest|npm ' "$WF_ROOT"/wf/{mount,init,apply,upgrade,setup,lib}.sh "$WF_ROOT/wf/cfg.py" "$WF_ROOT/template/.claude" 2>/dev/null | head -3 | oneline)"
   local BG=$W/bytecode; rm -rf "${BG:?}"; mkdir -p "$BG/src" && printf '"""m"""\n' >"$BG/src/m.py" && git -C "$BG" init -q -b main && "$WF_ROOT/wf/mount.sh" "$BG" operator/bg >/dev/null 2>&1   # no __pycache__ in its .gitignore
@@ -525,31 +525,31 @@ scenario_mount() {
     && pass M22 "the forge tool does its verbs through the project's host file: mount writes forge.host and the file, an unknown host or verb is refused" || fail M22 "host file" "host=$hs rc=$rc $(oneline <<<"$out $v")"
   local CP=$W/ciprof miss= f chk
   rm -rf "$CP"; mkdir -p "$CP/src"; printf '"""m"""\n' >"$CP/src/m.py"; printf 'x\n' >"$CP/requirements.txt"; git -C "$CP" init -q -b main
-  out=$("$WF_ROOT/wf/mount.sh" "$CP" owner/cionly --host github --profile ci 2>&1); rc=$?
+  out=$(WF_PACKAGE=ci "$WF_ROOT/wf/mount.sh" "$CP" owner/cionly --host github 2>&1); rc=$?
   for f in .claude/wf.json .claude/hooks/forge .claude/hooks/lib.sh .claude/hooks/paths.py .claude/hooks/host-github.sh .github/workflows/ci.yml CODEOWNERS; do [ -e "$CP/$f" ] || miss+=" $f"; done
   for f in .claude/agents .claude/settings.json .claude/skills CLAUDE.md .claude/hooks/agent-done.sh .claude/hooks/jail.sh .claude/hooks/review-run.sh .claude/hooks/host-forgejo.sh .forgejo .gitignore docs/architecture.generated.dsl; do [ ! -e "$CP/$f" ] || miss+=" (unwanted) $f"; done
   jq -e '.profile == "ci" and (has("tasks") | not) and (has("agents") | not) and (has("policy") | not) and .forge.host == "github"' "$CP/.claude/wf.json" >/dev/null || miss+=" wf.json"
   python3 "$WF_ROOT/wf/cfg.py" check "$CP" >/dev/null 2>&1 || miss+=" cfg-check"
   chk=$("$WF_ROOT/wf/apply.sh" "$CP" '.risk.B.paths += ["lib/**"]' --local 2>&1); [ $? = 0 ] && [ ! -e "$CP/.claude/settings.json" ] && grep -q '^/.claude/\*\* @owner$' "$CP/CODEOWNERS" || miss+=" apply($(oneline <<<"$chk" | cut -c1-60))"
-  chk=$("$WF_ROOT/wf/upgrade.sh" "$CP" 2>&1); [ $? = 0 ] || miss+=" upgrade($(oneline <<<"$chk" | cut -c1-60))"
+  chk=$("$WF_ROOT/wf/repair.sh" "$CP" --check 2>&1); [ $? = 0 ] || miss+=" repair($(oneline <<<"$chk" | cut -c1-60))"
   chk=$("$WF_ROOT/wf/task.sh" "$CP" new x --target src 2>&1); [ $? = 2 ] && grep -q 'ci profile' <<<"$chk" || miss+=" task.sh"
-  [ $rc = 0 ] && [ -z "$miss" ] && pass M23 "mount.sh --profile ci: the CI, the risk classes and the forge tool alone (no agents, no settings, no tasks repository), the rules still change through apply.sh, upgrade.sh has nothing to do, the agents' scripts refuse it" "$(oneline <<<"$out" | cut -c1-50)" || fail M23 "profile ci" "rc=$rc missing:$miss"
+  [ $rc = 0 ] && [ -z "$miss" ] && pass M23 "mount.sh as the wf-ci package (WF_PACKAGE=ci): the CI, the risk classes and the forge tool alone (no agents, no settings, no tasks repository), the rules still change through apply.sh, repair.sh has nothing to do, the agents' scripts refuse it" "$(oneline <<<"$out" | cut -c1-50)" || fail M23 "profile ci" "rc=$rc missing:$miss"
   local before keep; miss=   # the same project, mounted again with the agents profile: what exists stays, what the agents need is added
   jq '.ci.fast = "make mine"' "$CP/.claude/wf.json" >"$CP/x.json" && mv "$CP/x.json" "$CP/.claude/wf.json"; echo '# mine' >>"$CP/.github/workflows/ci.yml"
   before=$(cd "$CP" && find . -path ./.git -prune -o -type f ! -name wf.json -print | sort | xargs sha256sum); keep=$(jq -S 'del(.profile)' "$CP/.claude/wf.json")
-  out=$("$WF_ROOT/wf/mount.sh" "$CP" owner/cionly --host github --profile agents 2>&1); rc=$?
+  out=$("$WF_ROOT/wf/mount.sh" "$CP" owner/cionly --host github 2>&1); rc=$?   # (the checkout is the full package; repair.sh below uses the same)
   [ -z "$(cd "$CP" && sha256sum -c --quiet <<<"$before" 2>&1)" ] || miss+=" a file changed or went"
   [ "$(jq -S 'del(.agents, .policy, .tasks, .ci.model, .profile)' "$CP/.claude/wf.json")" = "$(jq -S 'del(.ci.model)' <<<"$keep")" ] || miss+=" a value of wf.json changed"
   jq -e '(.profile // "agents") == "agents" and (.agents.roles | has("developer")) and has("policy") and .tasks == "owner/cionly-tasks" and .ci.fast == "make mine"' "$CP/.claude/wf.json" >/dev/null || miss+=" wf.json"
   [ -e "$CP/.claude/settings.json" ] && [ -e "$CP/.claude/agents/developer.md" ] && [ -e "$CP/.claude/hooks/agent-done.sh" ] || miss+=" agents files"
   python3 "$WF_ROOT/wf/cfg.py" check "$CP" >/dev/null 2>&1 || miss+=" cfg-check"
-  chk=$("$WF_ROOT/wf/upgrade.sh" "$CP" 2>&1); [ $? = 0 ] || miss+=" upgrade($(oneline <<<"$chk" | cut -c1-60))"
-  [ $rc = 0 ] && [ -z "$miss" ] && pass M26 "a project mounted with ci and mounted again with agents: every file and value that existed stays (the CI file and the project's own wf.json values included), the agents' files, settings and the agents' part of wf.json are added, cfg check and upgrade.sh agree" || fail M26 "ci to agents" "rc=$rc$miss $(oneline <<<"$out" | cut -c1-120)"
+  chk=$("$WF_ROOT/wf/repair.sh" "$CP" --check 2>&1); [ $? = 0 ] || miss+=" repair($(oneline <<<"$chk" | cut -c1-60))"
+  [ $rc = 0 ] && [ -z "$miss" ] && pass M26 "a project mounted with ci and mounted again with agents: every file and value that existed stays (the CI file and the project's own wf.json values included), the agents' files, settings and the agents' part of wf.json are added, cfg check and repair.sh agree" || fail M26 "ci to agents" "rc=$rc$miss $(oneline <<<"$out" | cut -c1-120)"
   miss=$(python3 - "$WF_ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1]); L = json.load(open(root / "wf/layers.json")); covered = []; entries = []
 for k, v in L.items():
-    if k not in ("profiles", "packages"):
+    if k != "packages":
         entries += ["template/" + f for f in v.get("template", []) + v.get("sources", [])] + v.get("tools", [])
 files = [str(f.relative_to(root)) for d in ("template", "wf", "packs") for f in (root / d).rglob("*") if f.is_file() and "__pycache__" not in f.parts]
 orphans = [f for f in sorted(files) if not any(f == c or f.startswith(c + "/") for c in entries)]
@@ -557,7 +557,7 @@ absent = [c for c in entries if not (root / c).exists()]
 print(" ".join(["(in no layer) " + f for f in orphans] + ["(not there) " + c for c in absent]))
 PY
 )
-  [ -z "$miss" ] && pass M24 "wf/layers.json: every file of template/, wf/ and packs/ belongs to a layer, and every file a layer names exists (the packages are built from it)" "$(jq -r '[keys[] | select(. != "profiles" and . != "packages")] | join(" ")' "$WF_ROOT/wf/layers.json")" || fail M24 "layers manifest" "$miss"
+  [ -z "$miss" ] && pass M24 "wf/layers.json: every file of template/, wf/ and packs/ belongs to a layer, and every file a layer names exists (the packages are built from it)" "$(jq -r '[keys[] | select(. != "packages")] | join(" ")' "$WF_ROOT/wf/layers.json")" || fail M24 "layers manifest" "$miss"
   local SP=$W/shellproj wt hk bad= o
   rm -rf "$SP"; mkdir -p "$SP/src" "$SP/docs"; printf 'x\n' >"$SP/docs/n.md"; git -C "$SP" init -q -b main
   "$WF_ROOT/wf/mount.sh" "$SP" owner/shellp --host github >/dev/null 2>&1
@@ -687,7 +687,7 @@ scenario_github() {
   rm -rf "$P"; gitgh clone -q "https://github.com/$GR.git" "$P" && git -C "$P" config user.name operator && git -C "$P" config user.email "operator@$EMAIL_DOMAIN"
   out=$("$WF_ROOT/wf/mount.sh" "$P" "$GR" "$GT" --host github --image docker.io/library/python:3.12 --ci 'test ! -e docs/red.flag' --fast true --model "" 2>&1); rc=$?
   # mount keeps the files a project has: the hooks that an earlier run landed on this repository are replaced by the template's, so that what is tested is the code of now
-  "$WF_ROOT/wf/upgrade.sh" "$P" --apply --local >/dev/null 2>&1
+  "$WF_ROOT/wf/repair.sh" "$P" >/dev/null 2>&1
   F=$P/.claude/hooks/forge; export FORGE_WORK=$P; HOOK=$P/.claude/hooks/agent-done.sh
   # (the job image is a small one with git: the CI runs a dozen times in this group, and the image is pulled each time)
   jq '.ci.full = "test ! -e docs/red.flag" | .ci.fast = "true" | .ci.image = "docker.io/alpine/git:latest"' "$P/.claude/wf.json" >"$P/.wf.tmp" && mv "$P/.wf.tmp" "$P/.claude/wf.json"   # a wf.json that main already has keeps the CI of an earlier run
@@ -827,10 +827,13 @@ scenario_package() {
   has() { [ -e "$D/x/$1/$2" ]; }   # PACKAGE PATH
   for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE README.md docs/usage.md Containerfile.wf-tools; do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
   for f in template/.claude/agents/developer.md template/.claude/hooks/agent-done.sh template/.claude/hooks/jail.sh template/.claude/hooks/agent-bash.sh wf/task.sh wf/approve.sh; do has ci $f && bad+=" ci:has:$f"; for p in agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
-  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh sample-app/Makefile tasks-repo/README.md docs/data/benchmarks.xml; do for p in ci agents; do has $p $f && bad+=" $p:has:$f"; done; has full $f || bad+=" full:missing:$f"; done
+  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh wf/release.sh wf/bench.sh sample-app/Makefile tasks-repo/README.md docs/data/benchmarks.xml; do for p in ci agents full; do has $p $f && bad+=" $p:has:$f"; done; done   # the lab and the development files are in no package
+  for p in ci agents full; do has $p wf/receiver.py || bad+=" $p:missing:wf/receiver.py"; done
+  [ "$(cd "$D/x/full" && find . -type f | sort | grep -v '/pt-developer\.' )" = "$(cd "$D/x/agents" && find . -type f | sort)" ] || bad+=" full-differs-from-agents-by-more-than-ponytail"
   for f in docs/benchmark.md dev/RULES.md dev/GLOSSARY.md dev/findings.md docs/data/bench-last.txt; do for p in ci agents full; do has $p $f && bad+=" $p:has:$f"; done; done   # the documentation of a package is README.md and docs/usage.md; the rest of docs/ and dev/ stay in the repository
-  [ "$(sed -n 's/^profiles=//p' "$D/x/ci/PACKAGE")" = ci ] && [ "$(sed -n 's/^profiles=//p' "$D/x/agents/PACKAGE")" = "ci agents" ] && [ "$(sed -n 's/^profiles=//p' "$D/x/full/PACKAGE")" = "ci agents" ] || bad+=" PACKAGE-profiles"
-  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts; full adds the checks, the benchmark (with its prices), the sample; the documentation of all three is README.md and docs/usage.md and no other file of docs/ or dev/" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
+  for p in ci agents full; do [ "$(sed -n 's/^package=//p' "$D/x/$p/PACKAGE")" = $p ] && ! grep -q '^profiles=' "$D/x/$p/PACKAGE" || bad+=" PACKAGE-$p"; done
+  for p in ci agents; do has $p template/.claude/agents/pt-developer.md && bad+=" $p:has:pt-developer"; done; has full template/.claude/agents/pt-developer.md && has full template/.claude/agents/pt-developer.LICENSE || bad+=" full:missing:pt-developer"
+  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts, not the ponytail role; full differs from agents by the ponytail role alone; no package holds the checks, the benchmark, the sample, package.sh or release.sh; the documentation of all three is README.md and docs/usage.md and no other file of docs/ or dev/" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
   bad=
   for p in ci agents full; do   # each package installed on a project, and used from its own folder (the repository is not on its path)
     proj=$D/proj-$p; rm -rf "$proj"; mkdir -p "$proj/src"; printf '"""m"""\n' >"$proj/src/m.py"; printf 'x\n' >"$proj/requirements.txt"; git -C "$proj" init -q -b main
@@ -838,16 +841,23 @@ scenario_package() {
     o=$("$D/x/$p/install.sh" "$proj" owner/pk-$p --host github 2>&1); rc=$?
     [ $rc = 0 ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = $t ] || bad+=" $p:install(rc=$rc $(oneline <<<"$o" | cut -c1-80))"
     [ "$t" = agents ] && { [ -e "$proj/.claude/agents/developer.md" ] && [ -e "$proj/.claude/settings.json" ] || bad+=" $p:agent-files"; } || { [ ! -e "$proj/.claude/agents" ] && [ ! -e "$proj/CLAUDE.md" ] || bad+=" $p:unwanted-agent-files"; }
+    [ "$p" = full ] && { [ -e "$proj/.claude/agents/pt-developer.md" ] || bad+=" full:no-ponytail"; } || { [ ! -e "$proj/.claude/agents/pt-developer.md" ] || bad+=" $p:unwanted-ponytail"; }
     python3 "$D/x/$p/wf/cfg.py" check "$proj" >/dev/null 2>&1 || bad+=" $p:cfg-check"
     o=$("$D/x/$p/wf/apply.sh" "$proj" '.risk.B.paths += ["lib/**"]' --local 2>&1) || bad+=" $p:apply($(oneline <<<"$o" | cut -c1-60))"
-    o=$("$D/x/$p/wf/upgrade.sh" "$proj" 2>&1) || bad+=" $p:upgrade($(oneline <<<"$o" | cut -c1-60))"
+    "$D/x/$p/wf/repair.sh" "$proj" --check >/dev/null 2>&1 || bad+=" $p:repair-not-clean"
+    printf '# broken\n' >>"$proj/.claude/hooks/lib.sh"
+    "$D/x/$p/wf/repair.sh" "$proj" --check >/dev/null 2>&1 && bad+=" $p:repair-misses-a-broken-file"
+    o=$("$D/x/$p/wf/repair.sh" "$proj" 2>&1) && cmp -s "$proj/.claude/hooks/lib.sh" "$D/x/$p/template/.claude/hooks/lib.sh" || bad+=" $p:repair($(oneline <<<"$o" | cut -c1-60))"
     o=$("$D/x/$p/wf/status.sh" "$proj" 2>&1); grep -qi 'no such file\|command not found' <<<"$o" && bad+=" $p:status($(grep -i 'no such file\|command not found' <<<"$o" | head -1 | cut -c1-80))"
+    mkdir -p "$D/refuse-$p"; git -C "$D/refuse-$p" init -q; o=$("$D/x/$p/install.sh" "$D/refuse-$p" owner/x --host github --profile ci 2>&1); rc=$?
+    [ $rc = 2 ] && grep -q 'unknown option --profile' <<<"$o" && [ ! -e "$D/refuse-$p/.claude" ] || bad+=" $p:profile-flag-known(rc=$rc)"
   done
-  o=$("$D/x/ci/install.sh" "$D/proj-ci2" owner/x --host github --profile agents 2>&1); rc=$?
-  [ $rc = 2 ] && grep -q 'holds the profile' <<<"$o" || bad+=" ci-refuses-agents(rc=$rc)"
+  mkdir -p "$D/proj-t"; git -C "$D/proj-t" init -q; o=$("$D/x/ci/install.sh" "$D/proj-t" owner/x owner/x-tasks --host github 2>&1); rc=$?; [ $rc = 2 ] && grep -q 'unknown option owner/x-tasks' <<<"$o" && [ ! -e "$D/proj-t/.claude" ] || bad+=" ci-knows-a-tasks-repository(rc=$rc)"
+  o=$("$D/x/ci/install.sh" "$D/proj-t" owner/x --host github --model true 2>&1); rc=$?; [ $rc = 2 ] && grep -q 'unknown option --model' <<<"$o" && [ ! -e "$D/proj-t/.claude" ] || bad+=" ci-knows-model(rc=$rc)"
   mkdir -p "$D/proj-h"; git -C "$D/proj-h" init -q; o=$("$D/x/agents/install.sh" "$D/proj-h" owner/x 2>&1); rc=$?; [ $rc = 2 ] && grep -q -- '--host' <<<"$o" || bad+=" host-required(rc=$rc)"
-  mkdir -p "$D/proj-c"; git -C "$D/proj-c" init -q; "$D/x/agents/install.sh" "$D/proj-c" owner/x --host forgejo --profile ci >/dev/null 2>&1 && [ "$(jq -r .profile "$D/proj-c/.claude/wf.json")" = ci ] && [ ! -e "$D/proj-c/.claude/agents" ] || bad+=" agents-package-ci-profile"
-  [ -z "$bad" ] && pass PK3 "each package installs on a project from its own folder: the profile it holds by default (ci, agents, agents), the config checks, apply.sh and upgrade.sh and status.sh run without a file of another package; ci refuses the agents profile, a missing --host is refused, the agents package also installs the ci profile" "$(ls "$D/x" | tr '\n' ' ')" || fail PK3 "install from the packages" "$bad"
+  mkdir -p "$D/proj-c"; git -C "$D/proj-c" init -q; "$D/x/ci/install.sh" "$D/proj-c" owner/x --host forgejo >/dev/null 2>&1 && [ ! -e "$D/proj-c/.claude/agents" ] && "$D/x/agents/install.sh" "$D/proj-c" owner/x --host forgejo >/dev/null 2>&1 \
+    && [ -e "$D/proj-c/.claude/agents/developer.md" ] && [ "$(jq -r '.profile // "agents"' "$D/proj-c/.claude/wf.json")" = agents ] || bad+=" ci-then-agents"
+  [ -z "$bad" ] && pass PK3 "each package installs on a project from its own folder and decides what is installed (ci, agents, agents with the ponytail role) with no --profile option (an option a package does not take is not known to it, and nothing is installed); the config checks, apply.sh, repair.sh and status.sh run without a file of another package; repair.sh finds and replaces a broken file in the checkout; wf-ci knows no tasks repository and no --model, a missing --host is refused, wf-agents installed over a wf-ci project adds the agents" "$(ls "$D/x" | tr '\n' ' ')" || fail PK3 "install from the packages" "$bad"
 }
 
 case $GROUP in

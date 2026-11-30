@@ -2,7 +2,7 @@
 # apply.sh PROJECT_DIR [JQ-FILTER] [--local] [--file PATH]...: changes a project's workflow rules and puts them in force. This is the one way the
 # restrictions change (the files are class C, so the agents cannot touch them; the operator runs this, the user approves).
 #   JQ-FILTER   edits .claude/wf.json, e.g. '.risk.B.paths += ["lib/**"]' or '.agents.classes = ["B"]'; checked before it is kept
-#   --file PATH also lands that file (upgrade.sh uses it for the template files it replaced); repeatable
+#   --file PATH also lands that file (repair.sh uses it for the template files it replaced); repeatable
 # Then .claude/settings.json and CODEOWNERS are rendered from .claude/wf.json; unless --local, the changed files are landed on the
 # forge's main (land.sh: PR, green CI, force-merge by operator), the forge's protected files are set to the project's class C, and
 # the checkout is brought to the new main.

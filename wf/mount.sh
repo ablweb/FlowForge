@@ -1,5 +1,5 @@
 #!/bin/bash
-# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND] [--model COMMAND] [--host forgejo|github] [--profile agents|ci]: gives an existing git project the
+# mount.sh PROJECT_DIR OWNER/APP [OWNER/TASKS] [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND] [--model COMMAND] [--host forgejo|github]: gives an existing git project the
 # workflow, files only. Copies the template (template/) into the project: the agents and the pipeline scripts (.claude/agents,
 # .claude/hooks), a CLAUDE.md skeleton, and writes .claude/wf.json, the project's own workflow config: its forge repositories (tasks
 # default to OWNER/<app>-tasks), its CI (job image, the full check CI runs, the quick check the pipeline runs) and the risk and agent
@@ -7,17 +7,19 @@
 # packs/<name>/detect.py), else from the defaults of wf.yml (`make ci`, `make ci-fast`). The packs also give the architecture model its readers
 # (.claude/hooks/readers/): one for each language the project has files in. The core names no language; a pack is the optional part.
 # From it come the CI file (once) and the generated .claude/settings.json and CODEOWNERS. Nothing is committed and nothing is overwritten:
-# a file that exists stays. Mounting again with --profile agents on a project mounted with ci adds the agents' files and the agents' part of
-# .claude/wf.json and removes or changes nothing.
+# a file that exists stays. What is installed is decided by the package this tool kit belongs to (the file PACKAGE: ci, agents or full; a repository
+# checkout is full, and WF_PACKAGE=ci|agents overrides it for the checks): there is no profile option. Mounting an agents or full package on a project mounted with ci adds the agents' files and
+# the agents' part of .claude/wf.json and removes or changes nothing.
 # Then: commit the files, wf/setup.sh PROJECT_DIR (the forge side; --host github: wf/github-setup.sh); later changes go through wf/apply.sh. wf/init.sh does all of it for Forgejo.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; shift 2
-tasks=; [ $# -gt 0 ] && [[ $1 != --* ]] && { tasks=$1; shift; }
-image= full= fast= fmt= host=forgejo profile=agents; unset model
-while [ $# -gt 0 ]; do case $1 in --profile) profile=$2;; --host) host=$2;; --image) image=$2;; --ci) full=$2;; --fast) fast=$2;; --format) fmt=$2;; --model) model=$2;; *) say "mount.sh: unknown option $1"; exit 2;; esac; shift 2; done
+profile=$(cfg package-profile); case $profile in agents|full) mode=agents;; ci) mode=ci;; *) say "mount.sh: no package $profile"; exit 2;; esac   # the package decides: mode ci is the CI and the risk classes alone, no agents and no tasks repository
+tasks=; [ "$mode" = agents ] && [ $# -gt 0 ] && [[ $1 != --* ]] && { tasks=$1; shift; }
+image= full= fast= fmt= host=forgejo; unset model
+while [ $# -gt 0 ]; do case "$1:$mode" in --host:*) host=$2;; --image:*) image=$2;; --ci:*) full=$2;; --fast:*) fast=$2;; --format:*) fmt=$2;; --model:agents) model=$2;; *) say "mount.sh: unknown option $1 (this package takes: PROJECT OWNER/APP$([ "$mode" = agents ] && echo ' [OWNER/TASKS]') --host github|forgejo [--image IMAGE] [--ci COMMAND] [--fast COMMAND] [--format COMMAND]$([ "$mode" = agents ] && echo ' [--model COMMAND]'))"; exit 2;; esac; shift 2; done
 [ -e "$proj/.git" ] || { say "mount.sh: $proj is not a git project"; exit 2; }
-case $profile in agents) [ -n "$tasks" ] || tasks=${repo}-tasks;; ci) ;; *) say "mount.sh: --profile is agents or ci"; exit 2;; esac   # (ci: the CI and the risk classes alone, no agents and no tasks repository)
+[ "$mode" = ci ] || [ -n "$tasks" ] || tasks=${repo}-tasks
 case $host in forgejo) cipath=.forgejo/workflows/ci.yml;; github) cipath=.github/workflows/ci.yml;; *) say "mount.sh: --host is forgejo or github"; exit 2;; esac
 toolchain() { # DIR: "NAME|FULL|FAST|IMAGE" of the project's toolchain (the first language pack with a marker file in DIR); nothing when it has `make ci` or no pack's marker. The fast check has no install step: the jail has no network
   if [ -f "$1/Makefile" ] && make -C "$1" -n ci >/dev/null 2>&1; then return; fi
@@ -63,23 +65,23 @@ gen() { # DEST CMD...: write the output of CMD unless the file exists; a differe
 }
 ci_file() { cfg ci-file "$proj"; }   # the template's CI file with the project's image and full check; one job per component when it has them
 while IFS= read -r rel; do mkdir -p "$(dirname "$proj/$rel")"; put "$T/$rel" "$proj/$rel"; done < <(cfg template-files "$profile" "$host")   # the layers of the profile and of the host (wf/layers.json); CLAUDE.md is a skeleton, the project's own stays
-if [ "$profile" = agents ]; then
+if [ "$mode" = agents ]; then
   for n in $(cfg readers "$proj"); do mkdir -p "$proj/.claude/hooks/readers"; put "$PACKS/$n/reader.py" "$proj/.claude/hooks/readers/$n.py"; done   # the model's readers of the languages the project is written in
 fi
-new_config() { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" "$profile"; }
+new_config() { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" "$mode"; }
 if [ ! -e "$proj/.claude/wf.json" ]; then new_config >"$proj/.claude/wf.json"; say "added: .claude/wf.json"
-elif [ "$profile" = agents ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = ci ]; then   # ci to agents: what the agents need is added, every value that exists stays
+elif [ "$mode" = agents ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = ci ]; then   # ci to agents: what the agents need is added, every value that exists stays
   new_config | jq --slurpfile old "$proj/.claude/wf.json" '. * $old[0] | del(.profile)' >"$proj/.claude/wf.json.new" && mv "$proj/.claude/wf.json.new" "$proj/.claude/wf.json"
   say "added to .claude/wf.json: the agents' part (agents, policy, tasks, model); the values that existed stay"
 else say "kept (exists): .claude/wf.json"; fi
 [ -e "$proj/$cipath" ] && say "kept (exists): $cipath" || { ci_file >"$proj/$cipath"; say "added: $cipath"; }
-[ "$profile" != agents ] || gen "$proj/.claude/settings.json" cfg claude-project "$proj"
+[ "$mode" != agents ] || gen "$proj/.claude/settings.json" cfg claude-project "$proj"
 gen "$proj/CODEOWNERS" cfg codeowners "$proj"
 m=$(jq -r '.ci.model // empty' "$proj/.claude/wf.json")   # the first model, so that two tasks never both add it (that would conflict at the merge)
-if [ "$profile" = agents ] && [ "$m" = "$(cfg get ci.model)" ] && [ ! -e "$proj/docs/architecture.generated.dsl" ]; then
+if [ "$mode" = agents ] && [ "$m" = "$(cfg get ci.model)" ] && [ ! -e "$proj/docs/architecture.generated.dsl" ]; then
   (cd "$proj" && sh -c "$m") && [ -e "$proj/docs/architecture.generated.dsl" ] && say "added: docs/architecture.generated.dsl"
 fi
-[ "$profile" != agents ] || for line in ".claude/settings.local.json" ".claude/worktrees/" ".claude/wf/"; do grep -qxF "$line" "$proj/.gitignore" 2>/dev/null || printf '%s\n' "$line" >>"$proj/.gitignore"; done
+[ "$mode" != agents ] || for line in ".claude/settings.local.json" ".claude/worktrees/" ".claude/wf/"; do grep -qxF "$line" "$proj/.gitignore" 2>/dev/null || printf '%s\n' "$line" >>"$proj/.gitignore"; done
 
 while IFS=$'\x1f' read -r d c; do   # a make target the project lacks (in the folder where the CI or the pipeline runs it)
   [[ $c =~ ^make\ ([A-Za-z0-9_.-]+)$ ]] && ! make -C "$proj/$d" -n "${BASH_REMATCH[1]}" >/dev/null 2>&1 && say "WARNING: the project has no '$c' in ${d/#./its root} (its CI or the pipeline runs it)"

@@ -31,14 +31,25 @@ from paths import glob_to_regex  # noqa: E402
 import paths  # noqa: E402
 
 
-LAYERS = json.loads((HERE / "layers.json").read_text())   # what each layer ships (the packages are built from it; mount and upgrade copy the template files of a profile)
-PROFILES = tuple(LAYERS["profiles"])
+LAYERS = json.loads((HERE / "layers.json").read_text())   # what each layer ships (the packages are built from it; mount and repair copy the template files of a package)
+PROFILES = ("ci", "agents")   # what a project records in .claude/wf.json; a package is named like the profile it installs (ci, agents) or holds more of the agents (full)
 
 
-def template_files(profile="agents", host="forgejo"):
-    """The template files (relative to template/) a project of that profile and host holds: the layers of the profile and the host's."""
+def package_profile():
+    """The package this tool kit is (ci, agents, full): the file PACKAGE at its root; a repository checkout holds everything (full); WF_PACKAGE overrides, for the checks."""
+    if os.environ.get("WF_PACKAGE"):
+        return os.environ["WF_PACKAGE"]
+    f = HERE.parent / "PACKAGE"
+    for line in f.read_text().splitlines() if f.is_file() else []:
+        if line.startswith("package="):
+            return line.split("=", 1)[1].strip()
+    return "full"
+
+
+def template_files(package="full", host="forgejo"):
+    """The template files (relative to template/) a package installs for a host: the layers of the package and the host's."""
     out = []
-    for layer in LAYERS["profiles"][profile] + ["host-" + host]:
+    for layer in [l for l in LAYERS["packages"][package] if not l.startswith("host-")] + ["host-" + host]:
         out += LAYERS[layer].get("template", [])
     return out
 
@@ -348,6 +359,8 @@ def main(argv):
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
         print(project_config(*argv[2:12]))
+    elif cmd == "package-profile":
+        print(package_profile())
     elif cmd == "template-files":
         print("\n".join(template_files(argv[2], argv[3])))
     elif cmd == "codeowners":

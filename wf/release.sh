@@ -20,7 +20,7 @@ if [ -n "$exists" ] && api operator GET "/repos/$repo/releases/tags/$tag" >/dev/
 [ -n "$exists" ] || { api operator POST /user/repos "$(jq -nc --arg n "${repo#*/}" --arg d "$desc" '{name: $n, private: false, has_issues: true, has_wiki: false, description: $d}')" >/dev/null; say "made $repo (public)"; }
 api operator PATCH "/repos/$repo" "$(jq -nc --arg d "$desc" '{description: $d}')" >/dev/null   # the description follows the README
 git_as operator push -q "https://github.com/$repo.git" "$head:refs/heads/main"; say "pushed $head to main"
-rel=$(api operator POST "/repos/$repo/releases" "$(jq -nc --arg t "$tag" --arg c "$head" --arg b "FlowForge $version: the packages wf-ci, wf-agents and wf-full. Unpack one, then ./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]. SHA256SUMS covers the three." '{tag_name: $t, target_commitish: $c, name: $t, body: $b}')")
+rel=$(api operator POST "/repos/$repo/releases" "$(jq -nc --arg t "$tag" --arg c "$head" --arg b "FlowForge $version: the packages wf-ci, wf-agents and wf-full. Unpack one, then ./install.sh PROJECT OWNER/APP --host github|forgejo. SHA256SUMS covers the three." '{tag_name: $t, target_commitish: $c, name: $t, body: $b}')")
 id=$(jq -r .id <<<"$rel"); tok=$(gh_token operator)
 for f in "$dist"/*; do   # an asset goes to uploads.github.com, with the token kept out of the argument list
   code=$(curl -4 -sS -o /dev/null -w '%{http_code}' -X POST -K <(printf 'header = "Authorization: Bearer %s"\n' "$tok") -H 'Content-Type: application/octet-stream' \

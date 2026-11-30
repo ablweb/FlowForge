@@ -1,6 +1,6 @@
 # Working on FlowForge
 
-For the Claude instance that develops it: [CLAUDE.md](../CLAUDE.md) says how to work, these are the references. The user's documentation is [../README.md](../README.md) and [../docs/](../docs/).
+References for the Claude instance that develops it; [CLAUDE.md](../CLAUDE.md) says how to work. The user's documentation is [../README.md](../README.md) and [../docs/](../docs/).
 
 | File | What it gives |
 |---|---|
@@ -25,4 +25,4 @@ make gc                    # CI job containers that never ran, old hook state
 wf/forgejo.sh down|reset   # reset deletes the volume and the state folder
 ```
 
-The stack stops on reboot: `wf/forgejo.sh up`. Mailpit also needs `docker.io/axllent/mailpit` pulled once. Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600, outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as USER] ...` use them.
+The stack stops on reboot: `wf/forgejo.sh up`. Mailpit needs `docker.io/axllent/mailpit` pulled once. Secrets (`~/.local/state/wf/run/<user>.env|hdr`, mode 600, outside every project) are never printed; `wf/forgejo.sh api [--as USER] METHOD PATH [JSON]` and `git [--as USER] ...` use them.

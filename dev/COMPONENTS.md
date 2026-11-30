@@ -1,6 +1,6 @@
 # Components
 
-What exists and what it does. Terms are in [GLOSSARY.md](GLOSSARY.md); rules are in [RULES.md](RULES.md).
+What exists and what it does. Terms are in [GLOSSARY.md](GLOSSARY.md), rules in [RULES.md](RULES.md).
 
 ```
 operator ─▶ main session ─▶ developer subagent        (own worktree, file tools on the agent classes' paths only)
@@ -29,24 +29,24 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Group | File | Role |
 |---|---|---|
 | Config | `wf.yml` | the defaults a project starts from (risk classes, agent classes and roles, policy, CI) and the task labels: the core's, whatever the host |
-| | `host-forgejo.yml` | the Forgejo host's ports, images, accounts and scopes, the forge rules of the two repositories and the sample (the layer `host-forgejo`; `cfg.py` merges it into `wf.yml`) |
+| | `host-forgejo.yml` | the Forgejo host's ports, images, accounts and scopes, the forge rules of the two repositories and the sample (layer `host-forgejo`; `cfg.py` merges it into `wf.yml`) |
 | | `cfg.py` | reads `wf.yml`, `host-forgejo.yml` and a project's `.claude/wf.json`; writes the first `wf.json`; renders `settings.json`, `CODEOWNERS`, the CI file (one job per CI component) and the protected-file patterns; finds the language pack of a folder and the readers of a project; checks rules |
 | | `packs/<name>/` | a language pack (node, go, rust, python): `detect.py` (marker files, job image, test commands) and `reader.py` (what the architecture model reads); the only place that names a language |
 | | `lib.sh` | helpers of the stack scripts, on top of the template's `lib.sh` |
 | Stack | `forgejo.sh` | `up`, `down`, `status`, `reset`, `gc`; `api` and `git` helpers |
 | | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `host-forgejo.yml` (idempotent); the six benchmark tasks |
 | Operator tools | `init.sh` | the whole setup in one command: tools check, job image, stack and accounts when missing, `mount.sh`, a commit of the mounted files only, `setup.sh`; rerun is safe |
-| | `mount.sh` | (`--host forgejo|github`, `--profile agents|ci`) gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from the toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
-| | `layers.json` | what each layer holds and which layers a profile has (read by `mount.sh` and `upgrade.sh`; the packages are built from it) |
-| | `install.sh` | the installer of a package: checks the tools, refuses a profile the package does not hold, runs `mount.sh --host H --profile P`; it is copied to the root of each package |
+| | `mount.sh` | (`--host forgejo|github`; the package decides what, a checkout is `full`, `WF_PACKAGE` overrides it for the checks) gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
+| | `layers.json` | what each layer holds and which layers a package has (read by `mount.sh` and `repair.sh`; the packages are built from it) |
+| | `install.sh` | the installer of a package, copied to its root: checks the tools, runs `mount.sh --host H`, which installs what the package holds without overwriting |
 | | `package.sh` | builds the three packages as reproducible tarballs with a `SHA256SUMS` from `layers.json` (`--version`, `--out`) |
-| | `release.sh` | publishes the packages as a GitHub release `v<VERSION>` of a repository of the operator's account (makes it public when it does not exist, pushes HEAD to `main`, attaches the three archives and `SHA256SUMS`; `--dry` builds and reads only) |
+| | `release.sh` | publishes the packages as a GitHub release `v<VERSION>` of a repository of the operator's account (makes it public when missing, pushes HEAD to `main`, attaches the three archives and `SHA256SUMS`; `--dry` builds and reads only) |
 | | `setup.sh` | puts a mounted, committed project on the forge: both repositories, its history on `main`, protection from its class C |
 | | `github-setup.sh` | the GitHub counterpart of `setup.sh` for a project mounted with `--host github`: the two repositories must exist (empty is fine); sets squash only with auto-merge, the ruleset (code owner review; `ci` and `wf/review` required, each pinned to its App; the operator on the bypass list), the labels, and pushes the history when the repository is empty |
-| | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`), checks, renders, lands (`land.sh`), updates the forge's protected files |
-| | `upgrade.sh` | reports the template files that differ from `template/`; `--apply` replaces and lands them through `apply.sh` |
+| | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`): checks, renders, lands (`land.sh`), updates the forge's protected files |
+| | `repair.sh` | replaces, by default and in the project's checkout, the wf files of the package that are missing or differ and renders `settings.json` and `CODEOWNERS` again; lands nothing, starts no pipeline (`--check` lists only) |
 | | `task.sh` | `new` (needs a `--target`; the risk label follows from it; a class B task gets its review labels from the operator policy, with `--review`, `--no-review`, `--high-risk`; prints the developer's prompt), `prompt N`, `list` |
-| | `status.sh` | one screen: the stack, the roles, the operator policy, the pipeline's last word per task (`--wait N` waits for the hook to end and prints it), open tasks, open PRs with CI and reviews, the worktrees, the pipeline's pending state; read-only |
+| | `status.sh` | read-only, one screen: the stack, the roles, the operator policy, the pipeline's last word per task (`--wait N` waits for the hook to end and prints it), open tasks, open PRs with CI and reviews, the worktrees, the pipeline's pending state |
 | | `notify.sh` | the notification channels of the machine: `discord URL`, `email TO [--smtp URL --from ADDR --user USER]`, `show`, `test`, `off`; stored in the state folder, read by the hook for each message |
 | | `waive.sh` | an exception: the operator drops a PR's pending review request, then wakes the pipeline: updates a branch that fell behind, merges now if CI is green, else schedules the merge again |
 | | `approve.sh` | the operator's own review: an approval as `operator`, which releases its review request (`review:operator`); the forge merges by the normal rules |
@@ -54,7 +54,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | Checks | `env-check.sh` | the stack and the forge rules (76 rows, about 4 minutes; `quick`: 16 rows, 8 s) |
 | | `dsl-check.py` | a syntax check of a Structurizr DSL file for the checks (quotes and braces, unique identifiers, defined endpoints) |
 | | `phase2-check.sh` | the hook, the jail, mount, apply, setup, task, status, the review requests, the notification, the independent reviewer, the packages (95 rows, about 13 minutes); `github` is live and apart (16 rows and timing rows, 20 to 40 minutes by the connection; `data/github-check-last.txt`) |
-| | `zone-probe.sh`, `bench.sh` | live checks through the app (`zone-probe.sh prepare|verify CHECKOUT [shell]`: with `shell` the probes of a shell role): the agent zone; the benchmark |
+| | `zone-probe.sh`, `bench.sh` | live checks through the app: `zone-probe.sh prepare|verify CHECKOUT [shell]` (the agent zone; with `shell` the probes of a shell role) and the benchmark |
 
 `Makefile` (root): `image`, `up`, `down`, `bootstrap`, `seed`, `env-check`, `check` (quick), `regress` (both checks, about 18 minutes), `gc`. Never run two check groups at once: they share the scratch repositories.
 
@@ -66,17 +66,17 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 |---|---|
 | `.claude/agents/developer.md`, `tester.md`, `reviewer.md` | the roles: style, judgement, `tools:` (developer and tester: Read, Edit, Write, Glob, Grep; reviewer: Read, Glob, Grep) |
 | `.claude/skills/wf-operator/SKILL.md` | the operator's instructions: prompt formats, routing, the pipeline's word after a hand-back, the tools. Agents do not load skills |
-| `.claude/settings.json` | generated from `wf.json`: the allow-list and deny rules, `autoMemoryEnabled: false`, the three hooks below; no sandbox |
+| `.claude/settings.json` | generated from `wf.json`: the allow-list and deny rules, `autoMemoryEnabled: false`, the hooks below; no sandbox |
 | `.claude/hooks/agent-done.sh` | `SubagentStop`, timeout 360 s: the pipeline (rules 12 to 16, 19 to 21) |
-| `.claude/hooks/agent-bash.sh` | `PreToolUse` on Bash, in the project's settings only when a role is a shell role: nothing for the main session; for a subagent it allows only a shell role in an agent worktree and rewrites the command to run in `jail.sh`; every other call is denied (there is no `Bash` allow rule, so a missing or skipped hook leaves the agent with no shell) |
-| `.claude/agents/pt-developer.md` | the developer with the ponytail rules (MIT, licence in `pt-developer.LICENSE`); not a role until `apply.sh '.agents.roles["pt-developer"] = "implement"'`; then the operator starts it instead of the developer |
+| `.claude/hooks/agent-bash.sh` | `PreToolUse` on Bash, in the project's settings only when a role is a shell role: nothing for the main session; for a subagent it allows only a shell role in an agent worktree and rewrites the command to run in `jail.sh`; every other call is denied (no `Bash` allow rule exists, so a missing or skipped hook leaves the agent no shell) |
+| `.claude/agents/pt-developer.md` | the developer with the ponytail rules (MIT, licence in `pt-developer.LICENSE`); in the `ponytail` layer (`wf-full` only); not a role until `apply.sh '.agents.roles["pt-developer"] = "implement"'`; then the operator starts it instead of the developer |
 | `.claude/agents/developer-shell.md` | the developer with a shell to run the tests; not a role until `apply.sh '.agents.roles["developer-shell"] = {stage: "implement", shell: true}'` |
 | `.claude/hooks/agent-start.sh` | `SubagentStart` (matcher: the roles): the environment context, by stage, tools read from the agent's own file |
 | `.claude/hooks/review-run.sh` | the independent reviewer: `start N` (from the pipeline hook) runs `run N` in the background: a headless session with the review role, whose final message goes to the review stage of `agent-done.sh` |
 | `.claude/hooks/before-agent.sh` | `PreToolUse` on Agent, timeout 60 s: the forge's `main` into the checkout before a worktree is cut |
-| `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`, `operator`). It keeps the git verbs (`sync`, `push`, `fetch-main`) and hands every other verb to the host file. Called by the hook and by the operator's scripts (`approve.sh`, `waive.sh`, `land.sh`, `task.sh`, `status.sh`, `apply.sh`) |
+| `.claude/hooks/forge` | the forge tool: fixed verbs per role (`dev`, `review`, `operator`). It keeps the git verbs (`sync`, `push`, `fetch-main`) and hands every other verb to the host file. Called by the hook and the operator's scripts (`approve.sh`, `waive.sh`, `land.sh`, `task.sh`, `status.sh`, `apply.sh`) |
 | `.claude/hooks/host-forgejo.sh` | the host file of a Forgejo forge: `h_<role>_<verb>` for `pr-open`, `automerge`, `update-branch`, `review-request`, `approve`, `ci-log`, `task-*`, … The operator's verbs answer in one JSON shape on every host (`pr-json`, `pr-list`, `reviews`, `task-list`, `ci-state`) |
-| `.claude/hooks/host-github.sh` | the host file of github.com: the same verbs and JSON answers. The Apps' installation tokens (kept until two minutes before they end), the check `wf/review` (`rv_*`: one run per commit, carried to a new head), auto-merge by GraphQL, update-branch (waits for the new head), CI state and log from check runs. A connection that fails is tried again (a GET always, another method only when the connection was never made), a rate limit answer is waited out |
+| `.claude/hooks/host-github.sh` | the host file of github.com: the same verbs and JSON answers. The Apps' installation tokens (kept until two minutes before they end), the check `wf/review` (`rv_*`: one run per commit, carried to a new head), auto-merge by GraphQL, update-branch (waits for the new head), CI state and log from check runs. A connection that fails is tried again (a GET always, another method only when the connection was never made); a rate limit answer is waited out |
 | `.claude/hooks/jail.sh` | bubblewrap around the quick check, the formatter and the architecture model |
 | `.claude/hooks/model.py` | `ci.model` by default: the architecture model of the code (`docs/architecture.generated.dsl`), deterministic, from the class B files, in the languages of its readers |
 | `.claude/hooks/readers/` | the readers `mount.sh` copied from the language packs, one per language of the project |

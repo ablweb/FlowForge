@@ -121,6 +121,7 @@ bootstrap_all() {
   local u r
   for u in $(jqc '.accounts | to_entries[] | select(.value.admin != true) | .key'); do ensure_user "$u"; done
   local app tasks owner; app=$(jqc .sample.app); tasks=$(jqc .sample.tasks); owner=$(jqc .repos.app.owner)
+  [ -d "$WF_ROOT/$(jqc .sample.app_content)" ] || { say "no sample project here: only the accounts are made"; return 0; }   # (a package carries no sample)
   provision_repo "$app" app seed_mounted "$WF_ROOT/$(jqc .sample.app_content)" "$owner/$tasks" && say "repo $app ready"
   provision_repo "$tasks" tasks seed_dir "$WF_ROOT/$(jqc .sample.tasks_content)" && say "repo $tasks ready"
 }

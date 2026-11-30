@@ -1,8 +1,8 @@
 #!/bin/bash
 # package.sh [--version V] [--out DIR] [PACKAGE...]: builds the packages (default all of wf/layers.json: ci, agents, full) as DIR/wf-<package>-<version>.tar.gz (DIR default dist/),
 # and DIR/SHA256SUMS. A package is the files of its layers (wf/layers.json: the template files go under template/, the tools where they are in this repository) and, at its root,
-# install.sh (a copy of wf/install.sh) and PACKAGE (package, version, layers, the profiles it holds). The archives are reproducible: the same commit gives the same bytes.
-# Version: --version, else the file VERSION of this repository (the number of the release; `-dirty` is added when the working tree differs from the commit). usage after unpacking: ./install.sh PROJECT OWNER/APP --host github|forgejo [--profile ci|agents]
+# install.sh (a copy of wf/install.sh) and PACKAGE (package, version, layers). The archives are reproducible: the same commit gives the same bytes.
+# Version: --version, else the file VERSION of this repository (the number of the release; `-dirty` is added when the working tree differs from the commit). usage after unpacking: ./install.sh PROJECT OWNER/APP --host github|forgejo
 set -euo pipefail
 root=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd); cd "$root"
 say() { printf '%s\n' "$*" >&2; }
@@ -22,7 +22,7 @@ for p in "${pkgs[@]}"; do
     mkdir -p "$d/$(dirname "$f")"; cp -p "$f" "$d/$f"
   done
   cp -p wf/install.sh "$d/install.sh"
-  jq -r --arg p "$p" --arg v "$version" '. as $m | .packages[$p] as $ls | "package=\($p)\nversion=\($v)\nlayers=\($ls | join(" "))\nprofiles=\([$m.profiles | to_entries[] | select(.value - $ls == []) | .key] | join(" "))"' wf/layers.json >"$d/PACKAGE"
+  jq -r --arg p "$p" --arg v "$version" '.packages[$p] as $ls | "package=\($p)\nversion=\($v)\nlayers=\($ls | join(" "))"' wf/layers.json >"$d/PACKAGE"
   tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$out/$name.tar.gz" "$name"
   say "built $out/$name.tar.gz ($(find "$d" -type f | wc -l) files, $(du -k "$out/$name.tar.gz" | cut -f1) KiB)"
 done

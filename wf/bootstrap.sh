@@ -88,7 +88,8 @@ provision_repo() { # NAME PROFILE [SEED ARGS...]: create/refresh one repo from a
   if [ $# -gt 0 ] && [ "$(api wf-admin GET "/repos/$owner/$name" | jq -r .empty)" = true ]; then "$1" "$owner" "$name" "${@:2}" || return 1; fi
   api wf-admin PATCH "/repos/$owner/$name" "$(jqc -c ".repos[\"$prof\"].settings")" >/dev/null
 
-  for branch in $(jqc ".repos[\"$prof\"].protection | keys[]"); do
+  local open=; [ "$prof" != app ] || [ $# -gt 0 ] || [ "$(api_raw wf-admin GET "/repos/$owner/$name/branches/main")" = 200 ] || open=1   # an app with no seed and no main yet is left open: the user pushes main first, the protection follows
+  for branch in $([ -n "$open" ] || jqc ".repos[\"$prof\"].protection | keys[]"); do
     files=; [ "$(jqc ".repos[\"$prof\"].protection[\"$branch\"].protect_class_c // false")" = true ] && files=$(cfg protected ${PROJECT_DIR:-})
     rule=$(jqc -c --arg b "$branch" --arg f "$files" \
       ".repos[\"$prof\"].protection[\$b] | del(.protect_class_c) | . + {branch_name: \$b} | if \$f != \"\" then . + {protected_file_patterns: \$f} else . end")

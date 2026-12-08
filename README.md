@@ -1,107 +1,107 @@
 # FlowForge
 
-A complete CI/CD pipeline for GitHub or Forgejo projects, built to work with Claude Code agents: risk-routed pull requests, CI gates, independent review and auto-merge.
+Agentic CI/CD for Claude Code projects: AI developer and reviewer agents write and review pull requests behind CI gates and risk-based review, with auto-merge on GitHub or Forgejo.
 
 ## About
 
-FlowForge is a pipeline from task to merge. Every change reaches `main` as a pull request that passes a jailed quick check, CI and a review chosen by the risk of the changed paths, and the forge merges it. Claude Code agents do the work inside this pipeline: the main session acts as operator and hands tasks to developer and reviewer subagents with file tools only, and a `SubagentStop` hook runs each step (commit, push, pull request, CI wait, review). The pipeline also stands without agents: the `ci` profile installs the CI workflow, risk classes and forge rules alone. Author, approver and merger are always different identities.
+FlowForge turns an existing Git project into a pipeline where AI coding agents do the routine work and a CI/CD workflow keeps them in check. Ask a Claude Code session for a change in plain language: a developer agent implements it in an isolated copy of the project, the pipeline checks the result, opens a pull request and waits for CI, an independent reviewer agent reviews it, and the forge merges it.
 
-## Getting Started
+**Safe autonomy.** Agents only read and write source, tests and docs. They have no shell, no git and no credentials; the pipeline alone talks to the forge. Quick checks and formatters run in a sandbox without network access. Author, reviewer and merger are separate identities.
 
-### Prerequisites
+**Risk-based gates.** The paths a change touches decide how it merges:
+
+| Class | Paths | Merge |
+|---|---|---|
+| A | docs, tests | automatically when CI is green |
+| B | source code | after review by the reviewer agent (configurable policy) |
+| C | CI files, `.claude/`, `CLAUDE.md`, `Makefile`, `scripts/` | only landed by the owner |
+
+**CI that fits the project.** The CI workflow (GitHub Actions or Forgejo Actions) is generated from the project's toolchain: Node, Go, Rust and Python are detected, `make ci` is honoured, and monorepos get one job per folder. Branch protection or a GitHub ruleset, `CODEOWNERS`, squash-only merges and auto-merge are set up from one rules file, `.claude/wf.json`.
+
+**More.** The reviewer and tester roles are ready, `pt-developer` (smallest-change rules) and a jailed shell role can be switched on, and new roles are plain agent files. A C4 architecture model of the code is kept current by the pipeline, and progress is sent to Discord or email. A CI-only package installs the gates without any agents.
+
+## Packages
+
+| Package | Holds |
+|---|---|
+| `wf-ci` | CI workflow, risk classes, forge rules; no agents |
+| `wf-agents` | `wf-ci` plus the developer and reviewer agents, the pipeline hook, review and tasks |
+| `wf-full` | `wf-agents` plus the `pt-developer` role (ponytail rules) |
+
+All three support both GitHub and Forgejo.
+
+## Dependencies
 
 - `git`, `jq`, `curl`
 - `python3` with PyYAML
-- [Claude Code](https://claude.com/claude-code) and `bwrap` (bubblewrap) for the agents
-- `podman` for a local Forgejo
-- On GitHub: a token, and for the agents two GitHub Apps (see [docs/usage.md](docs/usage.md))
+- `podman` with `--host forgejo` (Forgejo and its CI runner run as containers)
 
-### Installation
+## Installation
 
 Download a package from the [latest release](https://github.com/ablweb/FlowForge/releases/latest) and unpack it:
 
 ```bash
-tar xzf wf-agents-*.tar.gz && cd wf-agents-*/
+tar xzf wf-agents-*.tar.gz
 ```
 
-Mount the pipeline on your project:
+```bash
+cd wf-agents-*/
+```
+
+### 1. Put the project on the forge
+
+On GitHub, push the project with a `main` branch. For the agents, create an empty tasks repository too, and put the credentials in `~/.local/state/wf/run/github/` as described in [docs/usage.md](docs/usage.md).
+
+On a local Forgejo, create the empty repository and bring up the stack:
+
+```bash
+wf/forgejo.sh repo ~/my-app operator/my-app
+```
+
+Push the project to it:
+
+```bash
+git -C ~/my-app push origin HEAD:main
+```
+
+### 2. Install
+
+Mount the workflow files on the project and set the forge rules:
 
 ```bash
 ./install.sh ~/my-app OWNER/my-app --host github
 ```
 
-Commit the mounted files:
+On Forgejo, use `operator/my-app` and `--host forgejo`:
 
 ```bash
-git -C ~/my-app add -A && git -C ~/my-app commit -m "chore: mount the pipeline"
+./install.sh ~/my-app operator/my-app --host forgejo
 ```
 
-Set up the forge:
+### 3. Land the mounted files
 
-```bash
-wf/github-setup.sh ~/my-app
-```
+The install ends by printing a `wf/land.sh` command. Run it to put the mounted files on `main` through a pull request.
 
-The package decides what is installed, with no further option; `--host forgejo` targets a local Forgejo, where `wf/init.sh ~/my-app` replaces the commit and setup steps. Install never overwrites a file. To replace a broken or outdated wf file in the project (nothing is committed or landed):
+### Repair
+
+Replace broken or outdated workflow files in a project:
 
 ```bash
 wf/repair.sh ~/my-app
 ```
 
-| Package | Holds |
-|---|---|
-| `wf-ci` | CI workflow, risk classes, forge rules; no agents |
-| `wf-agents` | `wf-ci` plus roles, pipeline hook, review and tasks |
-| `wf-full` | `wf-agents` plus the `pt-developer` role (ponytail rules) |
-
 ## Usage
 
-Open your project in the Claude Code app in default permission mode, then create a task:
+Open the project in the Claude Code app, in default permission mode, and describe the change:
 
-```bash
-wf/task.sh ~/my-app new "Add truncate" --target src/text.py
-```
+> Add a `truncate(text, n)` helper to `src/text.py` with tests.
 
-The command prints the developer's prompt; hand it to the developer subagent. Then follow the pipeline's word for task 1 (merged, needs a review, stopped):
+The session follows the project's `wf-operator` skill. It creates a task, starts the developer agent, waits for the pipeline and reports the outcome: merged, changes requested by the reviewer, a review waiting for the owner, or stopped with a reason. Approve the commands it proposes. Changes to CI files or to the workflow rules go through `wf/land.sh` and `wf/apply.sh`, which the session runs on request. The scripts `wf/task.sh`, `wf/status.sh` and `wf/approve.sh` are the session's tools; they can also be run by hand.
 
-```bash
-wf/status.sh ~/my-app --wait 1
-```
-
-Setup, configuration and new agent roles are described in [docs/usage.md](docs/usage.md).
-
-## How It Works
-
-| Class | Changed paths | Merge rule |
-|---|---|---|
-| A | docs, tests | on green CI |
-| B | source | after the review the policy asks for |
-| C | CI, `.claude/`, `CLAUDE.md`, `Makefile`, `scripts/` | only through the operator |
-
-Roles are Claude Code agent files: `developer`, `reviewer`, `tester`, `pt-developer`, `developer-shell`. The quick check, formatter and model run in a `bubblewrap` jail with no network, home folder or tokens. Language packs for Node, Go, Rust and Python pick the CI job image and test commands.
-
-## Project Structure
-
-```
-wf/           stack and operator tools (install, apply, land, task, status, ...)
-template/     files a project receives
-packs/        language packs: go, node, python, rust
-sample-app/   sample project for the checks and benchmark
-tasks-repo/   sample tasks repository
-docs/         usage guide, benchmark results and data
-dev/          notes for working on FlowForge
-```
-
-## Testing
-
-```bash
-make check
-```
-
-`make check` runs the quick stack check (about 8 s). `make regress` runs the full regression (about 18 minutes); never run two check groups at once, as they share scratch repositories.
+With `wf-ci`, work as usual: open pull requests, and the CI gates, risk rules and auto-merge apply.
 
 ## Documentation
 
-- [docs/usage.md](docs/usage.md): setup, use, configuration, adding an agent role
-- [docs/benchmark.md](docs/benchmark.md): benchmark results
-- [dev/README.md](dev/README.md): working on FlowForge
+- [docs/usage.md](docs/usage.md): forge setup, configuration, adding an agent role
+- [Benchmark results](https://github.com/ablweb/FlowForge/blob/main/docs/benchmark.md)
+- [Development notes](https://github.com/ablweb/FlowForge/blob/main/dev/README.md)

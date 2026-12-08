@@ -25,39 +25,22 @@ Put the credentials in `~/.local/state/wf/run/github/`:
 - `dev.app` and `dev.pem` (`agents` only): the GitHub App `wf-dev`, installed on both repositories, with Contents, Pull requests and Issues write and Actions and Checks read. The `.app` file holds the lines `APP_ID=` and `INST_ID=`.
 - `review.app` and `review.pem` (`agents` only): the GitHub App `wf-review`, installed on both repositories, with Pull requests and Checks write and Contents read.
 
-Then set the rules, labels and ruleset, and push the history if the repository is empty. The command is safe to rerun:
-
-```bash
-wf/github-setup.sh ~/my-app
-```
+`install.sh` checks these files and the repositories, then sets the squash-only merge, the auto-merge, the labels and the ruleset. The project must already be on GitHub with a `main`, since the ruleset would refuse that first push. Nothing is pushed by `install.sh`; the mounted files reach `main` through the `wf/land.sh` command it prints.
 
 ### Forgejo
 
-A local forge needs `podman`. This command brings up the stack and accounts, mounts the pipeline, commits the mounted files and sets the project up. It is safe to rerun:
+A local forge needs `podman`. `wf/forgejo.sh repo PROJECT OWNER/APP` builds the job image, brings up the stack and the accounts when they are missing, makes the empty repository and sets `origin` to it. Push the project's `main` (a protected `main` refuses a first push), then run `install.sh --host forgejo`: it makes the tasks repository, sets the rules and protects `main`. Nothing is pushed by `install.sh`; the mounted files reach `main` through the `wf/land.sh` command it prints.
 
-```bash
-wf/init.sh ~/my-app OWNER/my-app
-```
+## Work with the Agents
 
-## Work with Tasks
+Open the project in the Claude Code app in **default permission mode**. In auto mode a subagent ignores the agent restrictions. Describe the change in plain language. The session follows the project's skill `.claude/skills/wf-operator`: it creates a task, starts the developer agent, reads the pipeline's word (merged, changes requested, a review waiting for the owner, stopped) and acts on it. The pipeline starts the reviewer by itself. The owner approves each command the session proposes.
 
-Open the project in the Claude Code app in **default permission mode**. In auto mode a subagent ignores the agent restrictions. Create a task:
-
-```bash
-wf/task.sh ~/my-app new "Add truncate" --target src/text.py --body "Truncate long lines."
-```
-
-The command prints the developer's prompt (`Task #1: Add truncate. Target: src/text.py`), which the session hands to the developer. The pipeline starts the reviewer by itself. Read the pipeline's word for task 1 (merged, needs a review, stopped):
-
-```bash
-wf/status.sh ~/my-app --wait 1
-```
-
-The project's skill `.claude/skills/wf-operator` tells the session what to do after each word.
+These tools are the session's; they can also be run by hand:
 
 | Command | Does |
 |---|---|
-| `wf/status.sh ~/my-app` | Shows tasks, open pull requests with CI and reviews, the policy and the agents |
+| `wf/task.sh ~/my-app new TITLE --target PATH` | Creates a task and prints the developer's prompt |
+| `wf/status.sh ~/my-app [--wait N]` | Shows tasks, open pull requests with CI and reviews, the policy and the agents; `--wait N` prints the pipeline's word for task N |
 | `wf/approve.sh ~/my-app N` | Gives the operator's own approval to pull request N |
 | `wf/waive.sh ~/my-app N` | Drops the reviewer's request in an exception |
 | `wf/land.sh -C ~/my-app "msg" PATH...` | Lands class C files (CI, `.claude/`, `CLAUDE.md`, `Makefile`, `scripts/`) through a pull request |
@@ -144,4 +127,4 @@ The session starts the role with `subagent_type: NAME`. Two roles ship without b
 
 ## Limits
 
-FlowForge is tested with Claude Code on GitHub and on a local Forgejo. The [benchmark results](benchmark.md) show what the agents cost. The accept-edits and bypass permission modes are untested. The jail needs `bwrap`.
+FlowForge is tested with Claude Code on GitHub and on a local Forgejo. The [benchmark results](https://github.com/ablweb/FlowForge/blob/main/docs/benchmark.md) show what the agents cost. The accept-edits and bypass permission modes are untested. The jail needs `bwrap`.

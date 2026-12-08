@@ -61,6 +61,10 @@ posted() { api wf-admin GET "$(R $APP)/pulls/$1/reviews" | jq '[.[] | select(.st
 wait_merged() { local t=${2:-120}; while [ "$t" -gt 0 ]; do [ "$(pr_field "$1" .merged)" = true ] && return 0; sleep 3; t=$((t - 3)); done; return 1; }
 
 # ---------------------------------------------------------------- hook
+setup_pushed() { # PROJECT APP: the forge side as a user does it: the empty repository (forgejo.sh repo), the push of main (the user's), setup.sh for the rules
+  "$WF_ROOT/wf/forgejo.sh" repo "$1" "$OWNER/$2" 2>&1 && git_as wf-admin -C "$1" push -q "$BASE/$OWNER/$2.git" HEAD:refs/heads/main && "$WF_ROOT/wf/setup.sh" "$1" 2>&1
+}
+
 scenario_hook() {
   local P=$W/proj a b c d e f g s1 s2 rw n rc got sha
   export FORGE_APP=$OWNER/$APP FORGE_TASKS=$OWNER/$TASKS
@@ -352,7 +356,7 @@ scenario_components() { # ci.components: the hook checks the components a task t
   "$WF_ROOT/wf/mount.sh" "$N" "$OWNER/$app" --model "" >/dev/null 2>&1   # two python components found; the job image and commands are the local ones (no pull), the quick check leaves a mark in the worktree
   "$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["svc-a/**", "svc-b/**"] | .policy.follow = "never" | .ci.components |= map(.image = "localhost/wf-tools:dev" | .full = "python3 -m unittest discover" | .fast = ("touch ../.ran-" + (.name | sub("svc-"; "")) + " && python3 -m unittest discover")) | (.ci.components[] | select(.name == "svc-b") | .full) += " && test ! -e fail-b"' --local >/dev/null 2>&1
   python3 "$WF_ROOT/wf/cfg.py" ci-file "$N" >"$N/.forgejo/workflows/ci.yml" && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "a project with two components"
-  out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?
+  out=$(setup_pushed "$N" "$app"); rc=$?
   [ $rc = 0 ] && [ "$(jq -r '.ci.components | length' "$N/.claude/wf.json")" = 2 ] || { fail K1 "components project on the forge" "rc=$rc $(oneline <<<"$out")"; return; }
   P=$N; HOOK=$N/.claude/hooks/agent-done.sh; export FORGE_APP=$OWNER/$app FORGE_TASKS=$OWNER/$tasks
   mk() { "$WF_ROOT/wf/task.sh" "$N" new probe --target "$1" 2>&1 | sed -n 's/^created task #\([0-9]*\).*/\1/p'; }   # TARGET: a task, its number
@@ -586,13 +590,15 @@ scenario_project() {
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
   mkdir -p "$N" && cp -a "$WF_ROOT/sample-app/." "$N/" && git -C "$N" init -q -b main && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "a project"
   "$WF_ROOT/wf/mount.sh" "$N" "$OWNER/$app" >/dev/null 2>&1 && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "chore: mount the workflow"
-  out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?
+  out0=$("$WF_ROOT/wf/forgejo.sh" repo "$N" "$OWNER/$app" 2>&1); rc0=$?; e1=$(api wf-admin GET "/repos/$OWNER/$app" | jq -r .empty); p1=$(api_raw wf-admin GET "/repos/$OWNER/$app/branch_protections/main")   # the empty repository: no main, no protection
+  out1=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc1=$?   # no main yet: refused
+  git_as wf-admin -C "$N" push -q "$BASE/$OWNER/$app.git" HEAD:refs/heads/main; out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?   # the user's push, then the rules
   c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
-  [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/branches/main" | jq -r .commit.id)" = "$(git -C "$N" rev-parse HEAD)" ] && [ "$c" = "$(cfg protected "$N")" ] \
+  [ $rc0 = 0 ] && [ "$e1" = true ] && [ "$p1" != 200 ] && [ $rc1 = 2 ] && grep -q 'has no main' <<<"$out1" && [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/branches/main" | jq -r .commit.id)" = "$(git -C "$N" rev-parse HEAD)" ] && [ "$c" = "$(cfg protected "$N")" ] \
     && [ "$(api wf-admin GET "/repos/$OWNER/$app/collaborators/bot-dev/permission" | jq -r .permission)" = write ] \
     && api wf-admin GET "/repos/$OWNER/$tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null \
-    && pass P01 "setup.sh puts a mounted project on the forge: its history on main, bots, protection from its own class C, a tasks repository" "$app, $tasks" \
-    || fail P01 "setup a project" "rc=$rc $(oneline <<<"$out") protected=$c"
+    && pass P01 "forgejo.sh repo makes the empty, unprotected repository; setup.sh refuses it until the user has pushed main, then sets the rules (protection from the project's own class C, bots, a tasks repository) and pushes nothing" "$app, $tasks" \
+    || fail P01 "setup a project" "rc0=$rc0 rc1=$rc1 e1=$e1 p1=$p1 rc=$rc $(oneline <<<"$out0 $out1 $out") protected=$c"
   out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["lib/**"]' 2>&1); rc=$?
   [ $rc = 0 ] && api wf-admin GET "/repos/$OWNER/$app/contents/.claude/settings.json?ref=main" | jq -r .content | base64 -d | jq -e '.permissions.allow | index("Edit(/lib/**)")' >/dev/null \
     && [ "$(git -C "$N" rev-parse HEAD)" = "$(api wf-admin GET "/repos/$OWNER/$app/branches/main" | jq -r .commit.id)" ] && [ -z "$(git -C "$N" status --porcelain)" ] \
@@ -647,14 +653,16 @@ scenario_project() {
   for r in "$ia" "$ia-tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
   mkdir -p "$I" && cp -a "$WF_ROOT/sample-app/." "$I/" && git -C "$I" init -q -b main && git -C "$I" add -A && git -C "$I" -c user.name=t -c user.email=t@x commit -qm "a project" && printf 'wip\n' >"$I/notes.txt"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
-  out=$("$WF_ROOT/wf/init.sh" "$I" 2>&1); rc=$?; h0=$(git -C "$I" rev-parse HEAD); n0=$(git -C "$I" rev-list --count HEAD)
-  out2=$("$WF_ROOT/wf/init.sh" "$I" 2>&1); h1=$(git -C "$I" rev-parse HEAD); n1=$(git -C "$I" rev-list --count HEAD); st=$(git -C "$I" status --porcelain)
-  "$WF_ROOT/wf/init.sh" "$W/not-a-project" >/dev/null 2>&1; local r3=$?
-  [ $rc = 0 ] && [ "$n0" = 2 ] && [ "$(git -C "$I" log -1 --format=%s)" = "chore: mount the workflow" ] && ! git -C "$I" show --name-only --format= HEAD | grep -q notes.txt && [ "$st" = "?? notes.txt" ] \
-    && [ "$(api wf-admin GET "/repos/$OWNER/$ia/branches/main" | jq -r .commit.id)" = "$h0" ] && api wf-admin GET "/repos/$OWNER/$ia-tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null \
-    && [ "$h1" = "$h0" ] && [ "$n1" = "$n0" ] && [ $r3 = 2 ] \
-    && pass P08 "init.sh mounts, commits only the mounted files (the user's other changes stay) and sets up the forge in one command; the repository is named after the folder; rerunning changes nothing; a folder that is not a git project is refused" "$ia" \
-    || fail P08 "init.sh" "rc=$rc n0=$n0 n1=$n1 r3=$r3 st=$st $(oneline <<<"$out $out2")"
+  "$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo >/dev/null 2>&1; local rn=$?   # no repository, no main: refused
+  "$WF_ROOT/wf/forgejo.sh" repo "$I" "$OWNER/$ia" >/dev/null 2>&1 && git_as wf-admin -C "$I" push -q "$BASE/$OWNER/$ia.git" HEAD:refs/heads/main   # the forge as a user prepares it
+  h0=$(git -C "$I" rev-parse HEAD); out=$("$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo 2>&1); rc=$?; n0=$(git -C "$I" rev-list --count HEAD); st0=$(git -C "$I" status --porcelain | grep -c .)
+  p2=$(api_raw wf-admin GET "/repos/$OWNER/$ia/branch_protections/main"); o1=$(git -C "$I" remote get-url origin)
+  out2=$("$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo 2>&1); rc2=$?; h1=$(git -C "$I" rev-parse HEAD); st=$(git -C "$I" status --porcelain | grep -c .)
+  "$WF_ROOT/wf/install.sh" "$W/not-a-project" "$OWNER/x" --host forgejo >/dev/null 2>&1; local r3=$?
+  [ "$rn" != 0 ] && [ $rc = 0 ] && [ "$n0" = 1 ] && [ "$st0" -ge 2 ] && [ "$p2" = 200 ] && [ "$o1" = "$BASE/$OWNER/$ia.git" ] && grep -q 'land.sh' <<<"$out" && [ $rc2 = 0 ] && [ "$h1" = "$h0" ] && [ "$st" = "$st0" ] \
+    && [ "$(api wf-admin GET "/repos/$OWNER/$ia/branches/main" | jq -r .commit.id)" = "$h0" ] && api wf-admin GET "/repos/$OWNER/$ia-tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null && [ $r3 = 2 ] \
+    && pass P08 "install.sh is refused while the project has no main on the forge; with it, one run mounts the files and sets the rules, adds, commits and pushes nothing (main is the user's push), prints the land.sh command, and a rerun changes nothing; a folder that is not a git project is refused" "$ia" \
+    || fail P08 "install.sh" "rn=$rn rc=$rc n0=$n0 st0=$st0 p2=$p2 rc2=$rc2 st=$st r3=$r3 $(oneline <<<"$out $out2")"
   unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
   for r in "$app" "$tasks" "$ia" "$ia-tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
@@ -838,8 +846,8 @@ scenario_package() {
   for p in ci agents full; do   # each package installed on a project, and used from its own folder (the repository is not on its path)
     proj=$D/proj-$p; rm -rf "$proj"; mkdir -p "$proj/src"; printf '"""m"""\n' >"$proj/src/m.py"; printf 'x\n' >"$proj/requirements.txt"; git -C "$proj" init -q -b main
     t=agents; [ $p = ci ] && t=ci
-    o=$("$D/x/$p/install.sh" "$proj" owner/pk-$p --host github 2>&1); rc=$?
-    [ $rc = 0 ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = $t ] || bad+=" $p:install(rc=$rc $(oneline <<<"$o" | cut -c1-80))"
+    o=$(WF_STATE=$D/nostate "$D/x/$p/install.sh" "$proj" owner/pk-$p --host github 2>&1); rc=$?   # no credentials: the files are mounted, then the forge side says what is missing
+    [ $rc = 2 ] && grep -q 'missing .*operator.token' <<<"$o" && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = $t ] && [ -z "$(git -C "$proj" log --oneline 2>/dev/null)" ] && [ -z "$(git -C "$proj" diff --cached --name-only)" ] || bad+=" $p:install(rc=$rc $(oneline <<<"$o" | cut -c1-80))"
     [ "$t" = agents ] && { [ -e "$proj/.claude/agents/developer.md" ] && [ -e "$proj/.claude/settings.json" ] || bad+=" $p:agent-files"; } || { [ ! -e "$proj/.claude/agents" ] && [ ! -e "$proj/CLAUDE.md" ] || bad+=" $p:unwanted-agent-files"; }
     [ "$p" = full ] && { [ -e "$proj/.claude/agents/pt-developer.md" ] || bad+=" full:no-ponytail"; } || { [ ! -e "$proj/.claude/agents/pt-developer.md" ] || bad+=" $p:unwanted-ponytail"; }
     python3 "$D/x/$p/wf/cfg.py" check "$proj" >/dev/null 2>&1 || bad+=" $p:cfg-check"
@@ -855,7 +863,7 @@ scenario_package() {
   mkdir -p "$D/proj-t"; git -C "$D/proj-t" init -q; o=$("$D/x/ci/install.sh" "$D/proj-t" owner/x owner/x-tasks --host github 2>&1); rc=$?; [ $rc = 2 ] && grep -q 'unknown option owner/x-tasks' <<<"$o" && [ ! -e "$D/proj-t/.claude" ] || bad+=" ci-knows-a-tasks-repository(rc=$rc)"
   o=$("$D/x/ci/install.sh" "$D/proj-t" owner/x --host github --model true 2>&1); rc=$?; [ $rc = 2 ] && grep -q 'unknown option --model' <<<"$o" && [ ! -e "$D/proj-t/.claude" ] || bad+=" ci-knows-model(rc=$rc)"
   mkdir -p "$D/proj-h"; git -C "$D/proj-h" init -q; o=$("$D/x/agents/install.sh" "$D/proj-h" owner/x 2>&1); rc=$?; [ $rc = 2 ] && grep -q -- '--host' <<<"$o" || bad+=" host-required(rc=$rc)"
-  mkdir -p "$D/proj-c"; git -C "$D/proj-c" init -q; "$D/x/ci/install.sh" "$D/proj-c" owner/x --host forgejo >/dev/null 2>&1 && [ ! -e "$D/proj-c/.claude/agents" ] && "$D/x/agents/install.sh" "$D/proj-c" owner/x --host forgejo >/dev/null 2>&1 \
+  mkdir -p "$D/proj-c"; git -C "$D/proj-c" init -q; export WF_STATE=$D/nostate; "$D/x/ci/install.sh" "$D/proj-c" owner/x --host github >/dev/null 2>&1; [ -e "$D/proj-c/.claude/wf.json" ] && [ ! -e "$D/proj-c/.claude/agents" ] && { "$D/x/agents/install.sh" "$D/proj-c" owner/x --host github >/dev/null 2>&1; unset WF_STATE; :; } \
     && [ -e "$D/proj-c/.claude/agents/developer.md" ] && [ "$(jq -r '.profile // "agents"' "$D/proj-c/.claude/wf.json")" = agents ] || bad+=" ci-then-agents"
   [ -z "$bad" ] && pass PK3 "each package installs on a project from its own folder and decides what is installed (ci, agents, agents with the ponytail role) with no --profile option (an option a package does not take is not known to it, and nothing is installed); the config checks, apply.sh, repair.sh and status.sh run without a file of another package; repair.sh finds and replaces a broken file in the checkout; wf-ci knows no tasks repository and no --model, a missing --host is refused, wf-agents installed over a wf-ci project adds the agents" "$(ls "$D/x" | tr '\n' ' ')" || fail PK3 "install from the packages" "$bad"
 }

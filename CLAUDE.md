@@ -8,7 +8,7 @@ packet, verdict); the forge merges. Read `README.md` and `docs/usage.md` (what a
 
 - You are the Operator. Start agents with the Agent tool, never `claude -p`. Run in default permission mode, not auto.
 - The docs of `dev/` use only terms of `dev/GLOSSARY.md`; add a new term there first. Keep every doc number (rows, seconds) true to the last run.
-- The user's docs (`README.md`, `docs/`) are short and plain: the line under the README title is the GitHub description (`wf/release.sh` reads it); the packages carry `README.md` and `docs/usage.md` only (no `you`/`I`, one command per code snippet, no comments in commands); the benchmark numbers of `docs/benchmark.md` come from `docs/data/`.
+- The user's docs (`README.md`, `docs/`) are short and plain: the line under the README title is the GitHub description (`wf/release.sh` reads it); the packages carry `README.md` and `docs/usage.md` only (steps in the imperative, no `I`, one command per code snippet, no comments in commands; usage is with Claude Code and the agents first, the scripts are the session's tools); the benchmark numbers of `docs/benchmark.md` come from `docs/data/`.
 - Commit only when the user says so. Answers short. No new mechanism without a measured need.
 - Permissions live in one place (Claude Code's settings and agent files). A gap in Claude Code becomes a documented operator
   requirement, not a second enforcement layer. Agents are never told what they may not touch: the system refuses.
@@ -27,7 +27,7 @@ packet, verdict); the forge merges. Read `README.md` and `docs/usage.md` (what a
 
 ## Where things are
 
-- `wf/` stack and operator tools (`forgejo.sh up|status|down`, `bootstrap.sh`, `init.sh` (the whole setup of a project), `mount.sh`, `setup.sh`, `apply.sh`, `repair.sh`, `task.sh`, `approve.sh`, `waive.sh`, `status.sh`,
+- `wf/` stack and operator tools (`forgejo.sh up|status|down`, `bootstrap.sh`, `install.sh` (the one entry: mount and forge side, pushes nothing), `mount.sh`, `setup.sh`, `apply.sh`, `repair.sh`, `task.sh`, `approve.sh`, `waive.sh`, `status.sh`,
   `land.sh`, `notify.sh`, `github-setup.sh`, `package.sh`, `release.sh`: `VERSION` is the release number); `template/` is what a project gets; `packs/` are the optional language packs (the only place that names a language); `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds the benchmark tables, `dev/data/` the last result of each check.
 - Secrets: `~/.local/state/wf/run` (tokens, hook state). Never print them.
 - `../agentForge.old` is the paused earlier runtime: not part of this project.

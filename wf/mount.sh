@@ -10,7 +10,7 @@
 # a file that exists stays. What is installed is decided by the package this tool kit belongs to (the file PACKAGE: ci, agents or full; a repository
 # checkout is full, and WF_PACKAGE=ci|agents overrides it for the checks): there is no profile option. Mounting an agents or full package on a project mounted with ci adds the agents' files and
 # the agents' part of .claude/wf.json and removes or changes nothing.
-# Then: commit the files, wf/setup.sh PROJECT_DIR (the forge side; --host github: wf/github-setup.sh); later changes go through wf/apply.sh. wf/init.sh does all of it for Forgejo.
+# install.sh runs it, then the forge side; later changes go through wf/apply.sh.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 proj=${1:?project directory}; repo=${2:?forge repository, owner/name}; shift 2
@@ -86,4 +86,4 @@ fi
 while IFS=$'\x1f' read -r d c; do   # a make target the project lacks (in the folder where the CI or the pipeline runs it)
   [[ $c =~ ^make\ ([A-Za-z0-9_.-]+)$ ]] && ! make -C "$proj/$d" -n "${BASH_REMATCH[1]}" >/dev/null 2>&1 && say "WARNING: the project has no '$c' in ${d/#./its root} (its CI or the pipeline runs it)"
 done < <(jq -r '(.ci.components // [{path: "."}])[] as $u | .ci as $c | ($u.full // $c.full), ($u.fast // $c.fast) | "\($u.path)\u001f\(.)"' "$proj/.claude/wf.json" 2>/dev/null)
-say "mounted on $proj for $(jq -r .app "$proj/.claude/wf.json") (files only). Commit them, then $([ "$host" = github ] && echo wf/github-setup.sh || echo wf/setup.sh) $proj puts the project on the forge."
+say "mounted on $proj for $(jq -r .app "$proj/.claude/wf.json") (files only; commit them)"

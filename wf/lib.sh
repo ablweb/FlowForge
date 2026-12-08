@@ -26,3 +26,6 @@ mounted_copy() {
   cp -a "$1/." "$2/" && { [ -e "$2/.git" ] || git -C "$2" init -q -b main; } && "$WF_ROOT/wf/mount.sh" "$2" "$3" "$4" 2>/dev/null &&
     { [ -z "${WF_MOUNT_FILTER:-}" ] || "$WF_ROOT/wf/apply.sh" "$2" "$WF_MOUNT_FILTER" --local >/dev/null 2>&1; }   # a jq filter on the project's rules: the checks use it to give class B a standing approver
 }
+
+# land_command PROJECT_DIR: the wf/land.sh command that lands the files install.sh mounted (class C, so main takes them through a pull request)
+land_command() { local f l=; for f in .claude CLAUDE.md CODEOWNERS .github .forgejo .gitignore docs/architecture.generated.dsl; do [ ! -e "$1/$f" ] || l+=" $f"; done; printf '%s/wf/land.sh -C %s "chore: mount the workflow"%s' "$WF_ROOT" "$1" "$l"; }

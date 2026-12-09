@@ -81,7 +81,7 @@ M23   PASS  mount.sh --profile ci: the CI, the risk classes and the forge tool a
 M26   PASS  a project mounted with ci and mounted again with agents: every file and  
 M24   PASS  wf/layers.json: every file of template/, wf/ and packs/ belongs to a lay agents core host-forgejo host-github lab
 M25   PASS  a role marked shell: its Bash goes through agent-bash.sh and runs in the {"hookSpecificOutput":{"hookEventName":"
-P01   PASS  forgejo.sh repo makes the empty repository, setup.sh sets the rules once main is pushed; wfcheck-proj, wfcheck-proj-tasks
+P01   PASS  the user creates the empty repository, setup.sh sets the rules once main is pushed; wfcheck-proj, wfcheck-proj-tasks
 P02   PASS  apply.sh lands a rule change on main (PR, CI, force-merge) and brings th PR #1
 P03   PASS  a new class C path: the forge protects it and the agents are denied it   .forgejo/**;.github/**;.claude/**;CLAUDE.md;CODEOWNERS;Makefile;scripts/**;.gitignore;Dockerfile
 P04   PASS  task.sh needs a target: none or a missing one is refused, the risk follo Task #1: Add a thing. Target: README.md

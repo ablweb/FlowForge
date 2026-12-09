@@ -1,8 +1,7 @@
 #!/bin/bash
 # Local Forgejo + runner + Mailpit + webhook stub in rootless podman, separate from the agentForge dev instance.
-# usage: forgejo.sh up|down|status|gc|reset|repo PROJECT_DIR OWNER/APP|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS...
-#   repo   prepares a project's repository on this forge, as creating an empty repository does on GitHub: builds the job image, brings up the stack and the accounts when they are missing,
-#          makes the empty, unprotected repository OWNER/APP and sets origin of PROJECT_DIR to it. The user then pushes the project's main; install.sh does the rest. It pushes nothing.
+# usage: forgejo.sh up|down|status|gc|reset|api [--as USER] METHOD PATH [JSON]|git [--as USER] ARGS...
+#   up   builds the job image when missing, starts the stack and makes the accounts (operator, the bots) when missing. The user creates the repositories on it, as on GitHub.
 # Adapted from agentForge's adapters/forgejo/dev-forge.sh. Names: forge-wf-*, port from host-forgejo.yml (3100).
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -110,7 +109,7 @@ cmd=${1:-}
 [ $# -gt 0 ] && shift
 case "$cmd" in
   up)
-    podman image exists "$JOB_IMAGE" || { say "missing $JOB_IMAGE: run 'make image' first"; exit 1; }
+    if ! podman image exists "$JOB_IMAGE"; then say "building the job image $JOB_IMAGE"; podman build -q -t "$JOB_IMAGE" -f "$WF_ROOT/Containerfile.wf-tools" "$WF_ROOT" >/dev/null; fi
     [ "$NOTIFY" != true ] || podman image exists "$MAILPIT_IMAGE" || { say "missing $MAILPIT_IMAGE: pull it once (a download)"; exit 1; }
     podman_service
     podman network exists "$NET" || podman network create "$NET" >/dev/null
@@ -120,6 +119,7 @@ case "$cmd" in
     wait_for 90 curl -fsS "$BASE/api/healthz" || { say "forgejo did not become healthy"; exit 1; }
     ensure_admin
     runner_up
+    [ -f "$STATE/operator.env" ] || { say "creating the accounts"; "$WF_ROOT/wf/bootstrap.sh"; }
     say "forgejo: $BASE$([ "$NOTIFY" != true ] || echo "   mailpit: http://localhost:$MAILPIT_UI (smtp :$MAILPIT_SMTP)   receiver log: $STATE/receiver/receiver.jsonl")"
     ;;
   down)
@@ -140,16 +140,6 @@ case "$cmd" in
     podman ps -a --filter name=FORGEJO-ACTIONS --filter status=created -q | xargs -r podman rm -f >/dev/null
     find "$STATE/hook" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
     say "gc done"
-    ;;
-  repo)
-    proj=$(cd "${1:?project directory}" && pwd); app=${2:?OWNER/APP}
-    [ -e "$proj/.git" ] || { say "forgejo.sh: $proj is not a git project"; exit 2; }
-    command -v podman >/dev/null || { say "forgejo.sh: podman is missing"; exit 2; }
-    if ! podman image exists "$JOB_IMAGE"; then say "building the job image $JOB_IMAGE"; podman build -q -t "$JOB_IMAGE" -f "$WF_ROOT/Containerfile.wf-tools" "$WF_ROOT" >/dev/null; fi
-    curl -fsS "$BASE/api/healthz" >/dev/null 2>&1 || { say "bringing up the stack"; "$0" up; }
-    [ -f "$STATE/operator.env" ] || { say "creating the accounts"; "$WF_ROOT/wf/bootstrap.sh"; }
-    ( . "$WF_ROOT/wf/bootstrap.sh"; provision_repo "${app#*/}" app; forge_checkout "$proj" "$app" )
-    say "repository $app is ready and empty. Push the project's main: git -C $proj push origin HEAD:main"
     ;;
   api)
     user=$ADMIN

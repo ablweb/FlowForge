@@ -61,8 +61,9 @@ posted() { api wf-admin GET "$(R $APP)/pulls/$1/reviews" | jq '[.[] | select(.st
 wait_merged() { local t=${2:-120}; while [ "$t" -gt 0 ]; do [ "$(pr_field "$1" .merged)" = true ] && return 0; sleep 3; t=$((t - 3)); done; return 1; }
 
 # ---------------------------------------------------------------- hook
-setup_pushed() { # PROJECT APP: the forge side as a user does it: the empty repository (forgejo.sh repo), the push of main (the user's), setup.sh for the rules
-  "$WF_ROOT/wf/forgejo.sh" repo "$1" "$OWNER/$2" 2>&1 && git_as wf-admin -C "$1" push -q "$BASE/$OWNER/$2.git" HEAD:refs/heads/main && "$WF_ROOT/wf/setup.sh" "$1" 2>&1
+mkrepo() { [ "$(api_raw wf-admin GET "/repos/$OWNER/$1")" = 200 ] || api wf-admin POST "/admin/users/$OWNER/repos" "$(jq -n --arg n "$1" '{name: $n, private: false, default_branch: "main", auto_init: false}')" >/dev/null; }   # APP: the empty repository the user creates on the forge
+setup_pushed() { # PROJECT APP: the forge side as a user does it: the empty repository, the push of main (the user's), setup.sh for the rules
+  mkrepo "$2" && git_as wf-admin -C "$1" push -q "$BASE/$OWNER/$2.git" HEAD:refs/heads/main && "$WF_ROOT/wf/setup.sh" "$1" 2>&1
 }
 
 scenario_hook() {
@@ -590,14 +591,14 @@ scenario_project() {
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
   mkdir -p "$N" && cp -a "$WF_ROOT/sample-app/." "$N/" && git -C "$N" init -q -b main && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "a project"
   "$WF_ROOT/wf/mount.sh" "$N" "$OWNER/$app" >/dev/null 2>&1 && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "chore: mount the workflow"
-  out0=$("$WF_ROOT/wf/forgejo.sh" repo "$N" "$OWNER/$app" 2>&1); rc0=$?; e1=$(api wf-admin GET "/repos/$OWNER/$app" | jq -r .empty); p1=$(api_raw wf-admin GET "/repos/$OWNER/$app/branch_protections/main")   # the empty repository: no main, no protection
+  out0=$(mkrepo "$app" 2>&1); rc0=$?; e1=$(api wf-admin GET "/repos/$OWNER/$app" | jq -r .empty); p1=$(api_raw wf-admin GET "/repos/$OWNER/$app/branch_protections/main")   # the empty repository: no main, no protection
   out1=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc1=$?   # no main yet: refused
   git_as wf-admin -C "$N" push -q "$BASE/$OWNER/$app.git" HEAD:refs/heads/main; out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?   # the user's push, then the rules
   c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
   [ $rc0 = 0 ] && [ "$e1" = true ] && [ "$p1" != 200 ] && [ $rc1 = 2 ] && grep -q 'has no main' <<<"$out1" && [ $rc = 0 ] && [ "$(api wf-admin GET "/repos/$OWNER/$app/branches/main" | jq -r .commit.id)" = "$(git -C "$N" rev-parse HEAD)" ] && [ "$c" = "$(cfg protected "$N")" ] \
     && [ "$(api wf-admin GET "/repos/$OWNER/$app/collaborators/bot-dev/permission" | jq -r .permission)" = write ] \
     && api wf-admin GET "/repos/$OWNER/$tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null \
-    && pass P01 "forgejo.sh repo makes the empty, unprotected repository; setup.sh refuses it until the user has pushed main, then sets the rules (protection from the project's own class C, bots, a tasks repository) and pushes nothing" "$app, $tasks" \
+    && pass P01 "the user creates the empty repository; setup.sh refuses it until the user has pushed main, then sets the rules (protection from the project's own class C, bots, a tasks repository) and pushes nothing" "$app, $tasks" \
     || fail P01 "setup a project" "rc0=$rc0 rc1=$rc1 e1=$e1 p1=$p1 rc=$rc $(oneline <<<"$out0 $out1 $out") protected=$c"
   out=$("$WF_ROOT/wf/apply.sh" "$N" '.risk.B.paths += ["lib/**"]' 2>&1); rc=$?
   [ $rc = 0 ] && api wf-admin GET "/repos/$OWNER/$app/contents/.claude/settings.json?ref=main" | jq -r .content | base64 -d | jq -e '.permissions.allow | index("Edit(/lib/**)")' >/dev/null \
@@ -654,7 +655,7 @@ scenario_project() {
   mkdir -p "$I" && cp -a "$WF_ROOT/sample-app/." "$I/" && git -C "$I" init -q -b main && git -C "$I" add -A && git -C "$I" -c user.name=t -c user.email=t@x commit -qm "a project" && printf 'wip\n' >"$I/notes.txt"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
   "$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo >/dev/null 2>&1; local rn=$?   # no repository, no main: refused
-  "$WF_ROOT/wf/forgejo.sh" repo "$I" "$OWNER/$ia" >/dev/null 2>&1 && git_as wf-admin -C "$I" push -q "$BASE/$OWNER/$ia.git" HEAD:refs/heads/main   # the forge as a user prepares it
+  mkrepo "$ia" && git_as wf-admin -C "$I" push -q "$BASE/$OWNER/$ia.git" HEAD:refs/heads/main   # the forge as a user prepares it
   h0=$(git -C "$I" rev-parse HEAD); out=$("$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo 2>&1); rc=$?; n0=$(git -C "$I" rev-list --count HEAD); st0=$(git -C "$I" status --porcelain | grep -c .)
   p2=$(api_raw wf-admin GET "/repos/$OWNER/$ia/branch_protections/main"); o1=$(git -C "$I" remote get-url origin)
   out2=$("$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo 2>&1); rc2=$?; h1=$(git -C "$I" rev-parse HEAD); st=$(git -C "$I" status --porcelain | grep -c .)

@@ -29,7 +29,7 @@ Put the credentials in `~/.local/state/wf/run/github/`:
 
 ### Forgejo
 
-A local forge needs `podman`. `wf/forgejo.sh repo PROJECT OWNER/APP` builds the job image, brings up the stack and the accounts when they are missing, makes the empty repository and sets `origin` to it. Push the project's `main` (a protected `main` refuses a first push), then run `install.sh --host forgejo`: it makes the tasks repository, sets the rules and protects `main`. Nothing is pushed by `install.sh`; the mounted files reach `main` through the `wf/land.sh` command it prints.
+A local forge needs `podman`. `wf/forgejo.sh up` builds the job image, starts the stack and creates the accounts when they are missing. Create the project's repository on it (owned by `operator`, empty) and push the project's `main`: a protected `main` refuses a first push. `install.sh --host forgejo` then makes the tasks repository, sets the rules and protects `main`. Nothing is pushed by `install.sh`; the mounted files reach `main` through the `wf/land.sh` command it prints.
 
 ## Work with the Agents
 

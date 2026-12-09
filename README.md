@@ -50,19 +50,35 @@ cd wf-agents-*/
 
 ### 1. Put the project on the forge
 
-On GitHub, push the project with a `main` branch. For the agents, create an empty tasks repository too, and put the credentials in `~/.local/state/wf/run/github/` as described in [docs/usage.md](docs/usage.md).
+#### GitHub
 
-On a local Forgejo, create the empty repository and bring up the stack:
+1. Push the project to a GitHub repository with a `main` branch. The repository must be public, or on a paid plan.
+2. For the agents (`wf-agents`), create a second, empty repository for the tasks. Make it private.
+3. Create a fine-grained personal access token of the repository owner's account, with access to both repositories and these permissions: Administration, Contents, Pull requests, Issues, Workflows, Actions and Checks. Save it as `~/.local/state/wf/run/github/operator.token`.
+4. For the agents, create two GitHub Apps and install both on the two repositories:
+   - `wf-dev`: Contents, Pull requests and Issues read and write; Actions and Checks read.
+   - `wf-review`: Pull requests and Checks read and write; Contents read.
+5. For each App, generate a private key and save it as `dev.pem` and `review.pem` in `~/.local/state/wf/run/github/`. Save the App ID and the installation ID (the number at the end of the installation's settings URL) as the two lines `APP_ID=` and `INST_ID=` in `dev.app` and `review.app` in the same folder.
+
+#### Forgejo
+
+`--host forgejo` is the local Forgejo that the package runs as containers (`podman`); an existing Forgejo elsewhere is not supported.
+
+1. Start it. It builds the job image, starts Forgejo (at `http://localhost:3100`) with its CI runner, and creates the accounts:
 
 ```bash
-wf/forgejo.sh repo ~/my-app operator/my-app
+wf/forgejo.sh up
 ```
 
-Push the project to it:
+2. Sign in at `http://localhost:3100` as `operator`; the password is `WF_PASSWORD` in `~/.local/state/wf/run/operator.env`.
+3. Create an empty repository `my-app` (no README, no license), owned by `operator`.
+4. Push the project to it, with `operator` and the same password:
 
 ```bash
-git -C ~/my-app push origin HEAD:main
+git -C ~/my-app push http://localhost:3100/operator/my-app.git HEAD:main
 ```
+
+The install creates the private tasks repository (`my-app-tasks`) of the agents and sets `origin` of the project to the forge.
 
 ### 2. Install
 

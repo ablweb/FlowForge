@@ -38,7 +38,7 @@ In a repository checkout (no `PACKAGE`) the tool kit is `full` (and holds the la
 
 ## Release
 
-`wf/release.sh OWNER/REPO` publishes the packages as the GitHub release `v<VERSION>` of a public repository of the operator's account (the operator's token of the state folder; the repository's description is the line under the title of `README.md`). It refuses an existing tag, so a release is replaced by deleting the old release and its tag first. Published: `v0.1.5` of `ablweb/FlowForge` (2026-12-09); `v0.1.0` (then `ablweb/agentforge-wf`) to `v0.1.4` were published earlier and deleted. The documentation of a package is `README.md` and `docs/usage.md`.
+`wf/release.sh OWNER/REPO` publishes the packages as the GitHub release `v<VERSION>` of a public repository of the operator's account (the operator's token of the state folder; the repository's description is the line under the title of `README.md`). It refuses an existing tag, so a release is replaced by deleting the old release and its tag first. Published: `v0.1.6` of `ablweb/FlowForge` (2026-12-09); `v0.1.0` (then `ablweb/agentforge-wf`) to `v0.1.5` were published earlier and deleted. The documentation of a package is `README.md` and `docs/usage.md`.
 
 ## Not done yet
 

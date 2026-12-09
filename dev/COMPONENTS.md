@@ -12,7 +12,7 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
                                (reads the review packet the hook wrote; or the operator starts it as a subagent: start: operator)
 ```
 
-## 1. The stack (`wf/forgejo.sh up`, rootless podman)
+## 1. The lab's stack (`wf/forgejo.sh up`, rootless podman; in no package: a user brings their own Forgejo)
 
 | Part | What it does |
 |---|---|
@@ -34,13 +34,13 @@ pipeline hook ─▶ review-run.sh ─▶ reviewer (independent session) ─ ver
 | | `packs/<name>/` | a language pack (node, go, rust, python): `detect.py` (marker files, job image, test commands) and `reader.py` (what the architecture model reads); the only place that names a language |
 | | `lib.sh` | helpers of the stack scripts, on top of the template's `lib.sh` |
 | Stack | `forgejo.sh` | `up` (job image, stack and accounts when missing; the user makes the repositories), `down`, `status`, `reset`, `gc`; `api` and `git` helpers |
-| | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `host-forgejo.yml` (idempotent); the six benchmark tasks |
+| | `bootstrap.sh`, `seed-tasks.sh`, `tasks/` | accounts, tokens, repositories, protection, labels, webhooks from `lab.yml` and `host-forgejo.yml` (idempotent; the rules are `forgejo-rules.sh`); the six benchmark tasks |
 | | `mount.sh` | (`--host forgejo|github`; the package decides what, a checkout is `full`, `WF_PACKAGE` overrides it for the checks) gives a git project the workflow, files only: the template, a first `wf.json` (its CI from the flags, else from toolchain detection, per CI component when only the folders below the root have a toolchain, else from the defaults), the CI file, the readers of the project's languages, `settings.json`, `CODEOWNERS`; nothing is overwritten |
 | | `layers.json` | what each layer holds and which layers a package has (read by `mount.sh` and `repair.sh`; the packages are built from it) |
 | Operator tools | `install.sh` | the one entry of a package, copied to its root: the project is on the forge with a `main` already; checks the tools, runs `mount.sh --host H` (installs what the package holds without overwriting), then `setup.sh` or `github-setup.sh`; adds, commits and pushes nothing; prints the `land.sh` command for the mounted files; safe to rerun |
 | | `package.sh` | builds the three packages as reproducible tarballs with a `SHA256SUMS` from `layers.json` (`--version`, `--out`) |
 | | `release.sh` | publishes the packages as a GitHub release `v<VERSION>` of a repository of the operator's account (makes it public when missing, pushes HEAD to `main`, attaches the three archives and `SHA256SUMS`; `--dry` builds and reads only) |
-| | `setup.sh` | the Forgejo side of a mounted project, for a project that is on the forge with a `main`: the tasks repository, settings, collaborators, labels, webhooks, the protection of `main` from the project's class C, `origin`; refuses an app without `main` (a protected `main` refuses a first push, measured 2026-12-07); pushes nothing |
+| | `setup.sh` | the Forgejo side of a mounted project, on any Forgejo (the address is `forge.base`, from `origin` at mount): the tokens (`ACCOUNT.hdr`) and the user's two repositories are checked, then, as the operator, the settings, collaborators, labels and the protection of `main` from the project's class C (`forgejo-rules.sh`), `origin`; no webhooks; refuses an app without `main` (a protected `main` refuses a first push, measured 2026-12-07); pushes nothing |
 | | `github-setup.sh` | the GitHub counterpart of `setup.sh` for a project mounted with `--host github`: the two repositories must exist (empty is fine); sets squash only with auto-merge, the ruleset (code owner review; `ci` and `wf/review` required, each pinned to its App; the operator on the bypass list), the labels, and pushes the history when the repository is empty |
 | | `apply.sh` | changes a project's rules (a `jq` filter on `wf.json`): checks, renders, lands (`land.sh`), updates the forge's protected files |
 | | `repair.sh` | replaces, by default and in the project's checkout, the wf files of the package that are missing or differ and renders `settings.json` and `CODEOWNERS` again; lands nothing, starts no pipeline (`--check` lists only) |

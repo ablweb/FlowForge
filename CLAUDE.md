@@ -27,8 +27,8 @@ packet, verdict); the forge merges. Read `README.md` and `docs/usage.md` (what a
 
 ## Where things are
 
-- `wf/` stack and operator tools (`forgejo.sh up|status|down`, `bootstrap.sh`, `install.sh` (the one entry: mount and forge side, pushes nothing), `mount.sh`, `setup.sh`, `apply.sh`, `repair.sh`, `task.sh`, `approve.sh`, `waive.sh`, `status.sh`,
-  `land.sh`, `notify.sh`, `github-setup.sh`, `package.sh`, `release.sh`: `VERSION` is the release number); `template/` is what a project gets; `packs/` are the optional language packs (the only place that names a language); `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds the benchmark tables, `dev/data/` the last result of each check.
+- `wf/` operator tools (`install.sh` (the one entry: mount and forge side, pushes nothing), `mount.sh`, `setup.sh`, `apply.sh`, `repair.sh`, `task.sh`, `approve.sh`, `waive.sh`, `status.sh`,
+  `land.sh`, `notify.sh`, `github-setup.sh`, `package.sh`, `release.sh`: `VERSION` is the release number) and the lab's local Forgejo (`forgejo.sh up|status|down`, `bootstrap.sh`, `lab.yml`: in no package, the user's Forgejo is their own); `template/` is what a project gets; `packs/` are the optional language packs (the only place that names a language); `sample-app/` and `tasks-repo/` are the sample; `docs/data/` holds the benchmark tables, `dev/data/` the last result of each check.
 - Secrets: `~/.local/state/wf/run` (tokens, hook state). Never print them.
 - `../agentForge.old` is the paused earlier runtime: not part of this project.
 

@@ -64,11 +64,8 @@
     ],
     "tools": [
       "wf/setup.sh",
-      "wf/bootstrap.sh",
-      "wf/forgejo.sh",
       "wf/host-forgejo.yml",
-      "Containerfile.wf-tools",
-      "wf/receiver.py"
+      "wf/forgejo-rules.sh"
     ]
   },
   "ponytail": {
@@ -79,6 +76,11 @@
   },
   "lab": {
     "tools": [
+      "wf/forgejo.sh",
+      "wf/bootstrap.sh",
+      "wf/receiver.py",
+      "wf/lab.yml",
+      "Containerfile.wf-tools",
       "wf/env-check.sh",
       "wf/phase2-check.sh",
       "wf/bench.sh",

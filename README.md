@@ -34,7 +34,6 @@ All three support both GitHub and Forgejo.
 
 - `git`, `jq`, `curl`
 - `python3` with PyYAML
-- `podman` with `--host forgejo` (Forgejo and its CI runner run as containers)
 
 ## Installation
 
@@ -62,23 +61,12 @@ cd wf-agents-*/
 
 #### Forgejo
 
-`--host forgejo` is the local Forgejo that the package runs as containers (`podman`); an existing Forgejo elsewhere is not supported.
+On a Forgejo with Actions enabled and a runner labelled `docker`:
 
-1. Start it. It builds the job image, starts Forgejo (at `http://localhost:3100`) with its CI runner, and creates the accounts:
-
-```bash
-wf/forgejo.sh up
-```
-
-2. Sign in at `http://localhost:3100` as `operator`; the password is `WF_PASSWORD` in `~/.local/state/wf/run/operator.env`.
-3. Create an empty repository `my-app` (no README, no license), owned by `operator`.
-4. Push the project to it, with `operator` and the same password:
-
-```bash
-git -C ~/my-app push http://localhost:3100/operator/my-app.git HEAD:main
-```
-
-The install creates the private tasks repository (`my-app-tasks`) of the agents and sets `origin` of the project to the forge.
+1. Create the accounts `operator` and, for the agents, `bot-dev`, `bot-review` and `bot-merge`.
+2. Create a token for each (scopes in [docs/usage.md](docs/usage.md)) and save it as `~/.local/state/wf/run/ACCOUNT.hdr`, the one line `Authorization: token TOKEN`.
+3. As `operator`, create the project's repository and push the project to it with a `main` branch. For the agents, create a private tasks repository named `my-app-tasks`.
+4. Set `origin` of the project to the repository, as `https://HOST/OWNER/my-app.git`.
 
 ### 2. Install
 
@@ -88,10 +76,10 @@ Mount the workflow files on the project and set the forge rules:
 ./install.sh ~/my-app OWNER/my-app --host github
 ```
 
-On Forgejo, use `operator/my-app` and `--host forgejo`:
+On Forgejo, use `--host forgejo`:
 
 ```bash
-./install.sh ~/my-app operator/my-app --host forgejo
+./install.sh ~/my-app OWNER/my-app --host forgejo
 ```
 
 ### 3. Land the mounted files

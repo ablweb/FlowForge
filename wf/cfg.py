@@ -2,7 +2,7 @@
 """Read wf/wf.yml, and a project's .claude/wf.json, for the shell scripts.
 
 usage: cfg.py json | get <dot.path> | classify [path...]
-       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON [HOST [PROFILE]]]]]    the first .claude/wf.json of a project, from the defaults
+       | project-config OWNER/APP OWNER/TASKS IMAGE FULL FAST [FORMAT [MODEL [COMPONENTS_JSON [HOST [PROFILE [FORGE_URL]]]]]]]    the first .claude/wf.json of a project, from the defaults
        | codeowners [PROJECT_DIR] | protected [PROJECT_DIR] | claude-project [PROJECT_DIR] | ci-file PROJECT_DIR | ci-path PROJECT_DIR | check PROJECT_DIR
        | toolchain DIR | readers DIR      the language pack of a folder (name|full|fast|image), the packs whose reader reads a language of the project
 Without PROJECT_DIR the renders use the defaults of wf.yml (risk, agents); with it, the project's own .claude/wf.json.
@@ -20,8 +20,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 def merged(a, b):   # b's keys added to a's, key by key
     return {k: merged(a[k], b[k]) if isinstance(a.get(k), dict) and isinstance(b.get(k), dict) else b.get(k, a.get(k)) for k in [*a, *(k for k in b if k not in a)]}
 CFG = {}
-for _f in ("wf.yml", "host-forgejo.yml"):   # the defaults of every project, then the Forgejo host's stack and rules
-    CFG = merged(CFG, yaml.safe_load((HERE / _f).read_text()))
+for _f in ("wf.yml", "host-forgejo.yml", "lab.yml"):   # the defaults of every project, the Forgejo host's rules, then the lab's stack (a package has none)
+    if (HERE / _f).is_file():
+        CFG = merged(CFG, yaml.safe_load((HERE / _f).read_text()))
 TEMPLATE = HERE.parent / "template"
 PACKS = pathlib.Path(os.environ.get("WF_PACKS") or HERE.parent / "packs")   # the language packs (packs/<name>/detect.py, reader.py): the optional part; nothing outside it names a language
 sys.dont_write_bytecode = True
@@ -73,12 +74,11 @@ def ci_path(p):
     return (".github" if (p.get("forge") or {}).get("host") == "github" else ".forgejo") + "/workflows/ci.yml"
 
 
-def project_config(app, tasks, image, full, fast, fmt="", model="", components="", host="forgejo", profile="agents"):
+def project_config(app, tasks, image, full, fast, fmt="", model="", components="", host="forgejo", profile="agents", base=""):
     """A project's first .claude/wf.json: forge address and repositories, its CI, and the default risk and agent classes. The
     project owns it from then on (wf/apply.sh changes it). No secret, no machine path. COMPONENTS is a JSON list of {name, path, image,
     full, fast[, format]}: the project's CI per folder (see ci_components)."""
-    f = CFG["forgejo"]
-    forge = ({"host": "github", "base": "https://github.com"} if host == "github" else {"host": "forgejo", "base": f"http://localhost:{f['port']}"}) | {"email_domain": f["email_domain"]}
+    forge = ({"host": "github", "base": "https://github.com"} if host == "github" else {"host": "forgejo", "base": base}) | {"email_domain": CFG["forgejo"]["email_domain"]}
     ci = {"image": image, "full": full, "fast": fast, **({"format": fmt} if fmt else {}), **({"model": model} if model and profile == "agents" else {}),
           **({"components": json.loads(components)} if components else {})}
     if profile == "ci":   # the CI and the risk classes alone: no agents, no policy, no tasks repository
@@ -358,7 +358,7 @@ def main(argv):
     elif cmd == "classify":
         print("\n".join(paths.classify(argv[2:] or sys.stdin.read().splitlines(), CFG["risk"])))
     elif cmd == "project-config":
-        print(project_config(*argv[2:12]))
+        print(project_config(*argv[2:13]))
     elif cmd == "package-profile":
         print(package_profile())
     elif cmd == "template-files":

@@ -24,10 +24,10 @@ if [ "${2:-}" = --wait ]; then
 fi
 echo "== stack"
 if [ "$(jq -r '.forge.host // "forgejo"' "$proj/.claude/wf.json" 2>/dev/null)" = github ]; then echo "forge github.com (the stack of this machine is not used)"
-else   # the local Forgejo stack
+else   # the project's Forgejo
+  BASE=$(jq -r .forge.base "$proj/.claude/wf.json" 2>/dev/null || true)
   v=$(curl -fsS -m 3 "$BASE/api/v1/version" 2>/dev/null | jq -r .version) || v=
-  [ -n "$v" ] && echo "forge $BASE  $v" || { echo "forge $BASE  NOT REACHABLE (wf/forgejo.sh up)"; exit 1; }
-  podman ps --format '{{.Names}} {{.Status}}' 2>/dev/null | grep '^forge-wf-' | sed 's/^/  /'
+  [ -n "$v" ] && echo "forge $BASE  $v" || { echo "forge $BASE  NOT REACHABLE"; exit 1; }
 fi
 [ -f "$proj/.claude/wf.json" ] || { echo "(no project: $proj is not mounted)"; exit 0; }
 app=$(jq -r .app "$proj/.claude/wf.json"); tasks=$(jq -r '.tasks // empty' "$proj/.claude/wf.json"); forge=$proj/.claude/hooks/forge; ciprofile=; [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = ci ] && ciprofile=1

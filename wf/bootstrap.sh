@@ -1,12 +1,11 @@
 #!/bin/bash
-# Idempotent: creates accounts, repos, settings, protection, labels, milestones and webhooks from wf/host-forgejo.yml.
+# The lab's stack (layer lab): idempotent, creates accounts, repos, settings, protection, labels, milestones and webhooks from wf/lab.yml and wf/host-forgejo.yml.
 # usage: bootstrap.sh            (whole environment)
 # Sourced by env-check.sh, which calls provision_repo NAME PROFILE to build scratch copies of a profile.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-CFG_JSON=$(cfg json)
-jqc() { jq -r "$@" <<<"$CFG_JSON"; }
+. "$(dirname "${BASH_SOURCE[0]}")/forgejo-rules.sh"
 
 ensure_user() { # USER: account, password file and a token with the scopes from wf.yml
   local u=$1 env=$STATE/$1.env scopes tok
@@ -73,42 +72,17 @@ ensure_hook() { # OWNER REPO URL EVENTS_JSON [TYPE=discord]
   api wf-admin PATCH "/repos/$1/$2/hooks/$id" "$(jq -nc --argjson e "$4" --argjson c "$cfg" '{active: true, events: $e, config: $c}')" >/dev/null
 }
 
-provision_repo() { # NAME PROFILE [SEED ARGS...]: create/refresh one repo from a profile of wf.yml (app or tasks); an empty repo
+provision_repo() { # NAME PROFILE [SEED ARGS...]: create/refresh one repo from a profile of host-forgejo.yml (app or tasks); an empty repo
   # is filled by the seed (seed_dir, seed_mounted, seed_push). PROJECT_DIR set: the protected files come from its .claude/wf.json
-  local name=$1 prof=$2 owner private u branch rule files hook url; shift 2
+  local name=$1 prof=$2 owner private open=; shift 2
   owner=$(jqc ".repos[\"$prof\"].owner"); private=$(jqc ".repos[\"$prof\"].private")
   if [ "$(api_raw wf-admin GET "/repos/$owner/$name")" != 200 ]; then
     api wf-admin POST "/admin/users/$owner/repos" \
       "$(jq -n --arg n "$name" --argjson p "$private" '{name: $n, private: $p, default_branch: "main", auto_init: false}')" >/dev/null
   fi
-  for u in $(jqc ".repos[\"$prof\"].collaborators | keys[]"); do
-    api wf-admin PUT "/repos/$owner/$name/collaborators/$u" \
-      "$(jq -n --arg p "$(jqc ".repos[\"$prof\"].collaborators[\"$u\"]")" '{permission: $p}')" >/dev/null
-  done
   if [ $# -gt 0 ] && [ "$(api wf-admin GET "/repos/$owner/$name" | jq -r .empty)" = true ]; then "$1" "$owner" "$name" "${@:2}" || return 1; fi
-  api wf-admin PATCH "/repos/$owner/$name" "$(jqc -c ".repos[\"$prof\"].settings")" >/dev/null
-
-  local open=; [ "$prof" != app ] || [ $# -gt 0 ] || [ "$(api_raw wf-admin GET "/repos/$owner/$name/branches/main")" = 200 ] || open=1   # an app with no seed and no main yet is left open: the user pushes main first, the protection follows
-  for branch in $([ -n "$open" ] || jqc ".repos[\"$prof\"].protection | keys[]"); do
-    files=; [ "$(jqc ".repos[\"$prof\"].protection[\"$branch\"].protect_class_c // false")" = true ] && files=$(cfg protected ${PROJECT_DIR:-})
-    rule=$(jqc -c --arg b "$branch" --arg f "$files" \
-      ".repos[\"$prof\"].protection[\$b] | del(.protect_class_c) | . + {branch_name: \$b} | if \$f != \"\" then . + {protected_file_patterns: \$f} else . end")
-    if [ "$(api_raw wf-admin GET "/repos/$owner/$name/branch_protections/$branch")" = 200 ]; then
-      api wf-admin PATCH "/repos/$owner/$name/branch_protections/$branch" "$rule" >/dev/null
-    else
-      api wf-admin POST "/repos/$owner/$name/branch_protections" "$rule" >/dev/null
-    fi
-  done
-
-  jqc ".repos[\"$prof\"].labels // [] | .[] | @base64" | while read -r l; do
-    l=$(base64 -d <<<"$l")
-    api wf-admin GET "/repos/$owner/$name/labels?limit=50" | jq -e --arg n "$(jq -r .name <<<"$l")" 'any(.[]; .name == $n)' >/dev/null ||
-      api wf-admin POST "/repos/$owner/$name/labels" "$l" >/dev/null
-  done
-  for m in $(jqc ".repos[\"$prof\"].milestones // [] | .[]"); do
-    api wf-admin GET "/repos/$owner/$name/milestones?state=all" | jq -e --arg n "$m" 'any(.[]; .title == $n)' >/dev/null ||
-      api wf-admin POST "/repos/$owner/$name/milestones" "$(jq -n --arg t "$m" '{title: $t}')" >/dev/null
-  done
+  [ "$prof" != app ] || [ $# -gt 0 ] || [ "$(api_raw wf-admin GET "/repos/$owner/$name/branches/main")" = 200 ] || open=1   # an app with no seed and no main yet is left open: the user pushes main first, the protection follows
+  rules_apply wf-admin "$prof" "$owner" "$name" $open
 
   if [ "$(cfg get notify)" = true ]; then   # (an `&&` list here would make the function return 1 when notify is false)
     jqc ".repos[\"$prof\"].webhooks // [] | .[] | @base64" | while read -r hook; do

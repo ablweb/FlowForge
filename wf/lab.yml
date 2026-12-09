@@ -1,0 +1,36 @@
+# The lab's local Forgejo stack (layer lab, in no package): ports, images, accounts and the sample project. wf/cfg.py reads it together with wf/wf.yml and wf/host-forgejo.yml; wf/forgejo.sh and wf/bootstrap.sh apply it.
+
+forgejo:
+  port: 3100
+  image: data.forgejo.org/forgejo/forgejo:16.0.7
+  runner_image: data.forgejo.org/forgejo/runner:13.2.1
+  job_image: localhost/wf-tools:dev
+  runner_capacity: 3
+  mailpit_image: docker.io/axllent/mailpit:latest
+  mailpit_ui_port: 8025
+  mailpit_smtp_port: 1025
+  receiver_port: 3101
+
+# Notifications: Mailpit catches the forge's mail and the hook's email (SMTP on mailpit_smtp_port), the receiver stands in for Discord and
+# the webhooks feed it. The pipeline does not need them (it asks the forge); env-check does (it checks them). false: none of it runs (then forgejo.sh down, up).
+notify: true
+
+# Separate identities so author != approver != merger.
+accounts:
+  wf-admin:                      # instance admin, scripts only; created by `forgejo.sh up`
+    admin: true
+  operator:                      # the human proxy: owns both repos, approves class C, may force-merge
+    scopes: [all]
+  bot-dev:                        # pushes branches, opens PRs, updates task labels
+    scopes: [write:repository, write:issue, read:user]
+  bot-review:                     # posts PR reviews; no access to the tasks repositories
+    scopes: [write:repository, read:issue, read:user]
+  bot-merge:                      # merges low-risk PRs; used by the system, never by an agent
+    scopes: [write:repository, read:user]
+
+# The sample project bootstrap creates: sample-app/ pushed with the template mounted on it, and its tasks repository.
+sample:
+  app: sample-app
+  tasks: sample-tasks
+  app_content: sample-app
+  tasks_content: tasks-repo

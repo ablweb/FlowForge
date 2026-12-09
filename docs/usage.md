@@ -6,8 +6,8 @@ This guide covers setting up the forge, working with tasks, configuring the rule
 
 | Profile | Gets | Needs |
 |---|---|---|
-| `ci` | The CI file, the risk classes (CODEOWNERS and the forge's rules), auto-merge on green CI, class C files only through `land.sh` | GitHub: a token of the owner's account |
-| `agents` (default) | All of `ci`, plus the developer and reviewer agents with the pipeline hook and the tasks | GitHub: the token, two GitHub Apps, a tasks repository |
+| `ci` | The CI file, the risk classes (CODEOWNERS and the forge's rules), auto-merge on green CI, class C files only through `land.sh` | GitHub: a token of the owner's account. Forgejo: the `operator` account and its token |
+| `agents` (default) | All of `ci`, plus the developer and reviewer agents with the pipeline hook and the tasks | GitHub: the token, two GitHub Apps, a tasks repository. Forgejo: the three bot accounts and their tokens, a tasks repository |
 
 A project is on one host, fixed at install: `--host github` or `--host forgejo`. The package decides the profile: `wf-ci` installs `ci`, `wf-agents` installs `agents`, and `wf-full` installs `agents` plus the `pt-developer` role. There is no profile option.
 
@@ -29,7 +29,14 @@ Put the credentials in `~/.local/state/wf/run/github/`:
 
 ### Forgejo
 
-A local forge needs `podman`. `wf/forgejo.sh up` builds the job image, starts the stack and creates the accounts when they are missing. Create the project's repository on it (owned by `operator`, empty) and push the project's `main`: a protected `main` refuses a first push. `install.sh --host forgejo` then makes the tasks repository, sets the rules and protects `main`. Nothing is pushed by `install.sh`; the mounted files reach `main` through the `wf/land.sh` command it prints.
+The Forgejo is the user's, anywhere: Actions enabled, and a runner with the label `docker` (the job image is the language's public image, or the one of `--image`). Prepare:
+
+- Accounts: `operator`, the owner of the repositories, and, for the `agents` profile, `bot-dev`, `bot-review` and `bot-merge`.
+- A token of each account, saved in `~/.local/state/wf/run/` as `ACCOUNT.hdr` with the one line `Authorization: token TOKEN` (for example `operator.hdr`). Scopes: `operator` all; `bot-dev` write:repository, write:issue, read:user; `bot-review` write:repository, read:issue, read:user; `bot-merge` write:repository, read:user.
+- The repositories, created as `operator`: the project's, with its `main` pushed (a protected `main` refuses a first push), and for the `agents` profile a private tasks repository (`OWNER/APP-tasks` by default).
+- `origin` of the project set to its repository, as `https://HOST/OWNER/APP.git`: the address of the Forgejo is taken from it.
+
+`install.sh --host forgejo` checks the tokens and the repositories, then sets the bots as collaborators, the settings, the labels and the protection of `main`. Nothing is pushed by `install.sh`; the mounted files reach `main` through the `wf/land.sh` command it prints.
 
 ## Work with the Agents
 

@@ -21,7 +21,7 @@ case ${1:-show} in
     printf '%s\n' "$2" >"$U"; say "discord: set";;
   email)
     to=${2:-}; [[ $to == *@* ]] || usage; shift 2
-    smtp=smtp://localhost:$(cfg get forgejo.mailpit_smtp_port) from=wf@$EMAIL_DOMAIN user=
+    p=$(cfg get forgejo.mailpit_smtp_port 2>/dev/null || true); smtp=${p:+smtp://localhost:$p} from=wf@$EMAIL_DOMAIN user=
     while [ $# -gt 0 ]; do
       case $1 in --smtp) smtp=${2:-}; shift 2;; --from) from=${2:-}; shift 2;; --user) user=${2:-}; shift 2;; *) usage;; esac
     done

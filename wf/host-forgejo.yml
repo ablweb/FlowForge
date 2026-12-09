@@ -1,39 +1,5 @@
-# The Forgejo host's stack and its repository rules (layer host-forgejo). wf/cfg.py reads this file together with wf/wf.yml, key by key; wf/bootstrap.sh applies it (idempotent).
-
-forgejo:
-  port: 3100
-  image: data.forgejo.org/forgejo/forgejo:16.0.7
-  runner_image: data.forgejo.org/forgejo/runner:13.2.1
-  job_image: localhost/wf-tools:dev
-  runner_capacity: 3
-  mailpit_image: docker.io/axllent/mailpit:latest
-  mailpit_ui_port: 8025
-  mailpit_smtp_port: 1025
-  receiver_port: 3101
-
-# Notifications: Mailpit catches the forge's mail and the hook's email (SMTP on mailpit_smtp_port), the receiver stands in for Discord and
-# the webhooks feed it. The pipeline does not need them (it asks the forge); env-check does (it checks them). false: none of it runs (then forgejo.sh down, up).
-notify: true
-
-# Separate identities so author != approver != merger.
-accounts:
-  wf-admin:                      # instance admin, scripts only; created by `forgejo.sh up`
-    admin: true
-  operator:                      # the human proxy: owns both repos, approves class C, may force-merge
-    scopes: [all]
-  bot-dev:                        # pushes branches, opens PRs, updates task labels
-    scopes: [write:repository, write:issue, read:user]
-  bot-review:                     # posts PR reviews; no access to the tasks repositories
-    scopes: [write:repository, read:issue, read:user]
-  bot-merge:                      # merges low-risk PRs; used by the system, never by an agent
-    scopes: [write:repository, read:user]
-
-# The sample project bootstrap creates: sample-app/ pushed with the template mounted on it, and its tasks repository.
-sample:
-  app: sample-app
-  tasks: sample-tasks
-  app_content: sample-app
-  tasks_content: tasks-repo
+# The rules of the repositories of a project on Forgejo (layer host-forgejo): settings, protection of main, collaborators, labels. wf/forgejo-rules.sh applies them (setup.sh as the operator).
+# cfg.py reads this file together with wf/wf.yml, key by key.
 
 repos:
   app:
@@ -76,7 +42,7 @@ repos:
         # operator with force_merge (rows S15-S17), whatever the review requests, reviews or statuses say (row F1).
         # This is what makes class C safe against a PR author who strips the review request or forges the CI status.
         protect_class_c: true
-    webhooks:
+    webhooks:                      # the lab's receiver only (bootstrap.sh); setup.sh sets none
       - path: /app
         events: [push, pull_request, pull_request_review_approved, pull_request_review_rejected,
                  pull_request_review_comment, pull_request_comment, pull_request_review_request]   # discord type: no action_run_* events

@@ -21,6 +21,10 @@ while [ $# -gt 0 ]; do case "$1:$mode" in --host:*) host=$2;; --image:*) image=$
 [ -e "$proj/.git" ] || { say "mount.sh: $proj is not a git project"; exit 2; }
 [ "$mode" = ci ] || [ -n "$tasks" ] || tasks=${repo}-tasks
 case $host in forgejo) cipath=.forgejo/workflows/ci.yml;; github) cipath=.github/workflows/ci.yml;; *) say "mount.sh: --host is forgejo or github"; exit 2;; esac
+base=; if [ "$host" = forgejo ]; then   # the address of the Forgejo: where origin of the project points (the project is on the forge already); WF_FORGE_BASE for a project with no origin (the checks)
+  o=$(git -C "$proj" remote get-url origin 2>/dev/null || true); o=${o%.git}; base=${o%/$repo}; [[ $base == http* && $base != "$o" ]] || base=${WF_FORGE_BASE:-}
+  [ -n "$base" ] || { say "mount.sh: origin of $proj is not https://HOST/$repo(.git): add the forge repository as origin first"; exit 2; }
+fi
 toolchain() { # DIR: "NAME|FULL|FAST|IMAGE" of the project's toolchain (the first language pack with a marker file in DIR); nothing when it has `make ci` or no pack's marker. The fast check has no install step: the jail has no network
   if [ -f "$1/Makefile" ] && make -C "$1" -n ci >/dev/null 2>&1; then return; fi
   cfg toolchain "$1"
@@ -68,7 +72,7 @@ while IFS= read -r rel; do mkdir -p "$(dirname "$proj/$rel")"; put "$T/$rel" "$p
 if [ "$mode" = agents ]; then
   for n in $(cfg readers "$proj"); do mkdir -p "$proj/.claude/hooks/readers"; put "$PACKS/$n/reader.py" "$proj/.claude/hooks/readers/$n.py"; done   # the model's readers of the languages the project is written in
 fi
-new_config() { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" "$mode"; }
+new_config() { cfg project-config "$repo" "$tasks" "$image" "$full" "$fast" "$fmt" "$model" "$comps" "$host" "$mode" "$base"; }
 if [ ! -e "$proj/.claude/wf.json" ]; then new_config >"$proj/.claude/wf.json"; say "added: .claude/wf.json"
 elif [ "$mode" = agents ] && [ "$(jq -r '.profile // "agents"' "$proj/.claude/wf.json")" = ci ]; then   # ci to agents: what the agents need is added, every value that exists stays
   new_config | jq --slurpfile old "$proj/.claude/wf.json" '. * $old[0] | del(.profile)' >"$proj/.claude/wf.json.new" && mv "$proj/.claude/wf.json.new" "$proj/.claude/wf.json"

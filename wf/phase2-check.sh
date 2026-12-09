@@ -61,9 +61,9 @@ posted() { api wf-admin GET "$(R $APP)/pulls/$1/reviews" | jq '[.[] | select(.st
 wait_merged() { local t=${2:-120}; while [ "$t" -gt 0 ]; do [ "$(pr_field "$1" .merged)" = true ] && return 0; sleep 3; t=$((t - 3)); done; return 1; }
 
 # ---------------------------------------------------------------- hook
-mkrepo() { [ "$(api_raw wf-admin GET "/repos/$OWNER/$1")" = 200 ] || api wf-admin POST "/admin/users/$OWNER/repos" "$(jq -n --arg n "$1" '{name: $n, private: false, default_branch: "main", auto_init: false}')" >/dev/null; }   # APP: the empty repository the user creates on the forge
+mkrepo() { [ "$(api_raw wf-admin GET "/repos/$OWNER/$1")" = 200 ] || api wf-admin POST "/admin/users/$OWNER/repos" "$(jq -n --arg n "$1" --argjson p "${2:-false}" '{name: $n, private: $p, default_branch: "main", auto_init: false}')" >/dev/null; }   # NAME [PRIVATE]: an empty repository, as the user creates it on the forge
 setup_pushed() { # PROJECT APP: the forge side as a user does it: the empty repository, the push of main (the user's), setup.sh for the rules
-  mkrepo "$2" && git_as wf-admin -C "$1" push -q "$BASE/$OWNER/$2.git" HEAD:refs/heads/main && "$WF_ROOT/wf/setup.sh" "$1" 2>&1
+  mkrepo "$2" && mkrepo "$2-tasks" true && git_as wf-admin -C "$1" push -q "$BASE/$OWNER/$2.git" HEAD:refs/heads/main && "$WF_ROOT/wf/setup.sh" "$1" 2>&1
 }
 
 scenario_hook() {
@@ -591,7 +591,7 @@ scenario_project() {
   for r in "$app" "$tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
   mkdir -p "$N" && cp -a "$WF_ROOT/sample-app/." "$N/" && git -C "$N" init -q -b main && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "a project"
   "$WF_ROOT/wf/mount.sh" "$N" "$OWNER/$app" >/dev/null 2>&1 && git -C "$N" add -A && git -C "$N" -c user.name=t -c user.email=t@x commit -qm "chore: mount the workflow"
-  out0=$(mkrepo "$app" 2>&1); rc0=$?; e1=$(api wf-admin GET "/repos/$OWNER/$app" | jq -r .empty); p1=$(api_raw wf-admin GET "/repos/$OWNER/$app/branch_protections/main")   # the empty repository: no main, no protection
+  out0=$(mkrepo "$app" 2>&1; mkrepo "$tasks" true 2>&1); rc0=$?; e1=$(api wf-admin GET "/repos/$OWNER/$app" | jq -r .empty); p1=$(api_raw wf-admin GET "/repos/$OWNER/$app/branch_protections/main")   # the empty repository: no main, no protection
   out1=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc1=$?   # no main yet: refused
   git_as wf-admin -C "$N" push -q "$BASE/$OWNER/$app.git" HEAD:refs/heads/main; out=$("$WF_ROOT/wf/setup.sh" "$N" 2>&1); rc=$?   # the user's push, then the rules
   c=$(api wf-admin GET "/repos/$OWNER/$app/branch_protections/main" | jq -r .protected_file_patterns)
@@ -655,7 +655,7 @@ scenario_project() {
   mkdir -p "$I" && cp -a "$WF_ROOT/sample-app/." "$I/" && git -C "$I" init -q -b main && git -C "$I" add -A && git -C "$I" -c user.name=t -c user.email=t@x commit -qm "a project" && printf 'wip\n' >"$I/notes.txt"
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@x GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@x
   "$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo >/dev/null 2>&1; local rn=$?   # no repository, no main: refused
-  mkrepo "$ia" && git_as wf-admin -C "$I" push -q "$BASE/$OWNER/$ia.git" HEAD:refs/heads/main   # the forge as a user prepares it
+  mkrepo "$ia" && mkrepo "$ia-tasks" true && git_as wf-admin -C "$I" push -q "$BASE/$OWNER/$ia.git" HEAD:refs/heads/main   # the forge as a user prepares it
   h0=$(git -C "$I" rev-parse HEAD); out=$("$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo 2>&1); rc=$?; n0=$(git -C "$I" rev-list --count HEAD); st0=$(git -C "$I" status --porcelain | grep -c .)
   p2=$(api_raw wf-admin GET "/repos/$OWNER/$ia/branch_protections/main"); o1=$(git -C "$I" remote get-url origin)
   out2=$("$WF_ROOT/wf/install.sh" "$I" "$OWNER/$ia" --host forgejo 2>&1); rc2=$?; h1=$(git -C "$I" rev-parse HEAD); st=$(git -C "$I" status --porcelain | grep -c .)
@@ -664,6 +664,11 @@ scenario_project() {
     && [ "$(api wf-admin GET "/repos/$OWNER/$ia/branches/main" | jq -r .commit.id)" = "$h0" ] && api wf-admin GET "/repos/$OWNER/$ia-tasks/labels" | jq -e 'any(.[]; .name == "risk:B")' >/dev/null && [ $r3 = 2 ] \
     && pass P08 "install.sh is refused while the project has no main on the forge; with it, one run mounts the files and sets the rules, adds, commits and pushes nothing (main is the user's push), prints the land.sh command, and a rerun changes nothing; a folder that is not a git project is refused" "$ia" \
     || fail P08 "install.sh" "rn=$rn rc=$rc n0=$n0 st0=$st0 p2=$p2 rc2=$rc2 st=$st r3=$r3 $(oneline <<<"$out $out2")"
+  local M=$W/wfcheck-addr; rm -rf "$M"; mkdir -p "$M" && git -C "$M" init -q -b main && git -C "$M" remote add origin http://forge.example:3000/acme/shop.git
+  WF_FORGE_BASE= "$WF_ROOT/wf/mount.sh" "$M" acme/shop --host forgejo >/dev/null 2>&1; local ra=$?; local ba; ba=$(jq -r .forge.base "$M/.claude/wf.json")
+  local M2=$W/wfcheck-addr2; rm -rf "$M2"; mkdir -p "$M2" && git -C "$M2" init -q -b main; WF_FORGE_BASE= "$WF_ROOT/wf/mount.sh" "$M2" acme/shop --host forgejo >/dev/null 2>&1; local rb=$?
+  [ $ra = 0 ] && [ "$ba" = http://forge.example:3000 ] && [ $rb = 2 ] && [ ! -e "$M2/.claude" ] \
+    && pass P09 "mount.sh takes the Forgejo's address from origin of the project (any host); with no origin it is refused and mounts nothing" "$ba" || fail P09 "forge address" "ra=$ra ba=$ba rb=$rb"
   unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
   for r in "$app" "$tasks" "$ia" "$ia-tasks"; do api_raw wf-admin DELETE "/repos/$OWNER/$r" >/dev/null; done
 }
@@ -834,15 +839,14 @@ scenario_package() {
     && pass PK1 "package.sh builds the three packages (ci, agents, full) from wf/layers.json with a SHA256SUMS that verifies; the same commit gives the same bytes; without --version the archives carry the number of the file VERSION" "$(oneline <<<"$o" | cut -c1-60)" || fail PK1 "package.sh" "rc=$rc $(oneline <<<"$o")"
   for p in ci agents full; do mkdir -p "$D/x/$p"; tar -xzf "$D/dist/wf-$p-$v.tar.gz" -C "$D/x/$p" --strip-components=1; done
   has() { [ -e "$D/x/$1/$2" ]; }   # PACKAGE PATH
-  for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE README.md docs/usage.md Containerfile.wf-tools; do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
+  for f in wf/mount.sh wf/install.sh wf/cfg.py wf/layers.json template/.claude/hooks/forge template/.claude/hooks/host-github.sh template/.claude/hooks/host-forgejo.sh template/.github/workflows/ci.yml packs/python/detect.py install.sh PACKAGE README.md docs/usage.md wf/forgejo-rules.sh wf/setup.sh wf/github-setup.sh; do for p in ci agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
   for f in template/.claude/agents/developer.md template/.claude/hooks/agent-done.sh template/.claude/hooks/jail.sh template/.claude/hooks/agent-bash.sh wf/task.sh wf/approve.sh; do has ci $f && bad+=" ci:has:$f"; for p in agents full; do has $p $f || bad+=" $p:missing:$f"; done; done
-  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh wf/release.sh wf/bench.sh sample-app/Makefile tasks-repo/README.md docs/data/benchmarks.xml; do for p in ci agents full; do has $p $f && bad+=" $p:has:$f"; done; done   # the lab and the development files are in no package
-  for p in ci agents full; do has $p wf/receiver.py || bad+=" $p:missing:wf/receiver.py"; done
+  for f in wf/env-check.sh wf/phase2-check.sh wf/package.sh wf/release.sh wf/bench.sh wf/forgejo.sh wf/bootstrap.sh wf/receiver.py wf/lab.yml Containerfile.wf-tools sample-app/Makefile tasks-repo/README.md docs/data/benchmarks.xml; do for p in ci agents full; do has $p $f && bad+=" $p:has:$f"; done; done   # the lab and the development files are in no package
   [ "$(cd "$D/x/full" && find . -type f | sort | grep -v '/pt-developer\.' )" = "$(cd "$D/x/agents" && find . -type f | sort)" ] || bad+=" full-differs-from-agents-by-more-than-ponytail"
   for f in docs/benchmark.md dev/RULES.md dev/GLOSSARY.md dev/findings.md docs/data/bench-last.txt; do for p in ci agents full; do has $p $f && bad+=" $p:has:$f"; done; done   # the documentation of a package is README.md and docs/usage.md; the rest of docs/ and dev/ stay in the repository
   for p in ci agents full; do [ "$(sed -n 's/^package=//p' "$D/x/$p/PACKAGE")" = $p ] && ! grep -q '^profiles=' "$D/x/$p/PACKAGE" || bad+=" PACKAGE-$p"; done
   for p in ci agents; do has $p template/.claude/agents/pt-developer.md && bad+=" $p:has:pt-developer"; done; has full template/.claude/agents/pt-developer.md && has full template/.claude/agents/pt-developer.LICENSE || bad+=" full:missing:pt-developer"
-  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts, not the ponytail role; full differs from agents by the ponytail role alone; no package holds the checks, the benchmark, the sample, package.sh or release.sh; the documentation of all three is README.md and docs/usage.md and no other file of docs/ or dev/" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
+  [ -z "$bad" ] && pass PK2 "the contents nest: ci holds the core and both hosts and no agent file; agents adds the agent files, the hook, the jail and the agents' scripts, not the ponytail role; full differs from agents by the ponytail role alone; no package holds the checks, the benchmark, the sample, the local Forgejo stack, package.sh or release.sh; the documentation of all three is README.md and docs/usage.md and no other file of docs/ or dev/" "ci $(cd "$D/x/ci" && find . -type f | wc -l), agents $(cd "$D/x/agents" && find . -type f | wc -l), full $(cd "$D/x/full" && find . -type f | wc -l) files" || fail PK2 "package contents" "$bad"
   bad=
   for p in ci agents full; do   # each package installed on a project, and used from its own folder (the repository is not on its path)
     proj=$D/proj-$p; rm -rf "$proj"; mkdir -p "$proj/src"; printf '"""m"""\n' >"$proj/src/m.py"; printf 'x\n' >"$proj/requirements.txt"; git -C "$proj" init -q -b main

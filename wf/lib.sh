@@ -5,8 +5,8 @@
 WF_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$WF_ROOT/template/.claude/hooks/lib.sh"
 cfg() { python3 "$WF_ROOT/wf/cfg.py" "$@"; }
-PORT=$(cfg get forgejo.port)
-BASE=http://localhost:$PORT
+PORT=$(cfg get forgejo.port 2>/dev/null || true)   # the lab's stack (wf/lab.yml); a package has none and takes the address from the project
+BASE=${PORT:+http://localhost:$PORT}; export WF_FORGE_BASE=${WF_FORGE_BASE-$BASE}
 EMAIL_DOMAIN=$(cfg get forgejo.email_domain)
 HOOKS=$WF_ROOT/template/.claude/hooks   # the template's pipeline scripts: agent-done.sh, forge, jail.sh (a project runs its own copy)
 PACKS=${WF_PACKS:-$WF_ROOT/packs}   # the language packs, the optional part (cfg.py reads the same variable)
@@ -19,7 +19,7 @@ rand_hex() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
 forge_checkout() {
   local url=$BASE/$2.git cur; cur=$(git -C "$1" remote get-url origin 2>/dev/null) || { git -C "$1" remote add origin "$url"; cur=$url; }
   [ "$cur" = "$url" ] || say "WARNING: origin of $1 is $cur, not the forge ($url): Claude Code cuts agent worktrees from origin's main"
-  git -C "$1" config "credential.$BASE.helper" "!f() { . '$STATE/operator.env'; echo username=\$WF_USER; echo password=\$WF_TOKEN; }; f"
+  git -C "$1" config "credential.$BASE.helper" "!f() { echo username=operator; echo password=\$(sed 's/^Authorization: token //' '$(hdr operator)'); }; f"
 }
 # mounted_copy SRC DEST OWNER/APP OWNER/TASKS: SRC copied to DEST with the template mounted on it, as the forge holds the project
 mounted_copy() {
